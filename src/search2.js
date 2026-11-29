@@ -62,10 +62,11 @@ function halvingFactory(prior, mut, fin) {
   };
 }
 const METHODS = { baseline, 'halving': halvingFactory('none', false), 'halving+light': halvingFactory('light', false), 'halving+mut': halvingFactory('none', true), 'halving+light+mut': halvingFactory('light', true), 'halving+light+final': halvingFactory('light', false, true), 'halving+light+mut+final': halvingFactory('light', true, true) };
-async function runMethod(name, o) { if (!METHODS[name]) throw new Error('unknown method ' + name); return METHODS[name](o); }
+const DEFAULT_BUDGET = 25920; // 既定の試合予算(iPhone実機で約0.4秒。基準の8640から引き上げ。基準ページのP02は比較のため8640のまま)
+async function runMethod(name, o) { if (!METHODS[name]) throw new Error('unknown method ' + name); return METHODS[name](o.budget == null ? Object.assign({}, o, { budget: DEFAULT_BUDGET }) : o); }
 
 // 推奨: 予算25920試合以上で halving+light+mut+final(results/phase1 の比較実験による)。8640試合では方式差が小さく基準と同等
-const API = { METHODS: Object.keys(METHODS), RECOMMENDED: 'halving+light+mut+final', runMethod, mutate };
+const API = { METHODS: Object.keys(METHODS), RECOMMENDED: 'halving+light+mut+final', DEFAULT_BUDGET, runMethod, mutate };
 G.ShinsenSearch2 = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

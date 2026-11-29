@@ -29,7 +29,7 @@ table{border-collapse:collapse;width:100%;min-width:620px;font-size:.82rem}td,th
 <button id="cmpRun">比較する</button> <select id="cmpModel" style="width:auto"><option value="B">式Bで作った</option><option value="A">式Aで作った</option></select><button id="cmpSynth" class="sub">合成戦報で動作確認</button>
 <div id="cmpout" class="out"></div></section>
 <section><h2>4. 編成の探索</h2>
-<select id="srMethod"></select><select id="srBudget" style="margin-top:4px"><option value="8640">試合予算 8640(基準規模)</option><option value="25920" selected>試合予算 25920(推奨)</option><option value="86400">試合予算 86400</option></select><input id="srSeed" type="number" value="42">
+<select id="srMethod"></select><select id="srBudget" style="margin-top:4px"><option value="8640">試合予算 8640(基準規模)</option><option value="25920" selected>試合予算 25920(既定)</option><option value="86400">試合予算 86400</option></select><input id="srSeed" type="number" value="42">
 <button id="srRun" class="run">探索する</button><button id="autoBench" class="run">3条件×3回を自動測定</button><button id="srCancel" class="sub" disabled>中断</button>
 <p class="small">自動測定: baseline・8640／推奨方式・25920／推奨方式・86400 を各3回（seed 42）。終わると履歴を自動でコピーします。</p><div id="srout" class="out"></div></section>
 <section><h2>5. 測定履歴（探索時間）</h2>

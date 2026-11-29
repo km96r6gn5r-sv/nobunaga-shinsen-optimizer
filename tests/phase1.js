@@ -60,5 +60,7 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
     const a = await S.runMethod(m, { fx, enemies: fx.enemies, evalFn: ev, budget: 8640, seed: 3, nGen: 400 }), b = await S.runMethod(m, { fx, enemies: fx.enemies, evalFn: ev, budget: 8640, seed: 3, nGen: 400 });
     chk(`探索[${m}]: 上位10・予算±30%・同seedで再現`, a.top.length === 10 && a.battles > 8640 * 0.7 && a.battles < 8640 * 1.3 && E.teamKey(a.top[0].team) === E.teamKey(b.top[0].team) && a.top.every(t => !E.isLegal(fx, t.team, {})), `battles=${a.battles}`);
   }
+  const dflt = await S.runMethod(S.RECOMMENDED, { fx, enemies: fx.enemies, evalFn: ev, seed: 3 });
+  chk('既定予算: budget省略時は25920試合規模で実行', S.DEFAULT_BUDGET === 25920 && dflt.battles > 25920 * 0.9 && dflt.battles <= 25920, `battles=${dflt.battles}`);
   console.log(fail ? fail + ' FAIL' : 'ALL PASS'); process.exit(fail ? 1 : 0);
 })();

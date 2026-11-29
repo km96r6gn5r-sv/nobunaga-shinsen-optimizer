@@ -29,7 +29,7 @@ table{border-collapse:collapse;width:100%;min-width:620px;font-size:.82rem}td,th
 <button id="cmpRun">比較する</button> <select id="cmpModel" style="width:auto"><option value="B">式Bで作った</option><option value="A">式Aで作った</option></select><button id="cmpSynth" class="sub">合成戦報で動作確認</button>
 <div id="cmpout" class="out"></div></section>
 <section><h2>4. 編成の探索</h2>
-<select id="srMethod"></select><select id="srBudget" style="margin-top:4px"><option value="8640">試合予算 8640(基準規模)</option><option value="25920" selected>試合予算 25920(推奨)</option><option value="86400">試合予算 86400</option></select><input id="srSeed" type="number" value="42">
+<select id="srMethod"></select><select id="srBudget" style="margin-top:4px"><option value="8640">試合予算 8640(基準規模)</option><option value="25920" selected>試合予算 25920(既定)</option><option value="86400">試合予算 86400</option></select><input id="srSeed" type="number" value="42">
 <button id="srRun" class="run">探索する</button><button id="autoBench" class="run">3条件×3回を自動測定</button><button id="srCancel" class="sub" disabled>中断</button>
 <p class="small">自動測定: baseline・8640／推奨方式・25920／推奨方式・86400 を各3回（seed 42）。終わると履歴を自動でコピーします。</p><div id="srout" class="out"></div></section>
 <section><h2>5. 測定履歴（探索時間）</h2>
@@ -644,10 +644,11 @@ function halvingFactory(prior, mut, fin) {
   };
 }
 const METHODS = { baseline, 'halving': halvingFactory('none', false), 'halving+light': halvingFactory('light', false), 'halving+mut': halvingFactory('none', true), 'halving+light+mut': halvingFactory('light', true), 'halving+light+final': halvingFactory('light', false, true), 'halving+light+mut+final': halvingFactory('light', true, true) };
-async function runMethod(name, o) { if (!METHODS[name]) throw new Error('unknown method ' + name); return METHODS[name](o); }
+const DEFAULT_BUDGET = 25920; // 既定の試合予算(iPhone実機で約0.4秒。基準の8640から引き上げ。基準ページのP02は比較のため8640のまま)
+async function runMethod(name, o) { if (!METHODS[name]) throw new Error('unknown method ' + name); return METHODS[name](o.budget == null ? Object.assign({}, o, { budget: DEFAULT_BUDGET }) : o); }
 
 // 推奨: 予算25920試合以上で halving+light+mut+final(results/phase1 の比較実験による)。8640試合では方式差が小さく基準と同等
-const API = { METHODS: Object.keys(METHODS), RECOMMENDED: 'halving+light+mut+final', runMethod, mutate };
+const API = { METHODS: Object.keys(METHODS), RECOMMENDED: 'halving+light+mut+final', DEFAULT_BUDGET, runMethod, mutate };
 G.ShinsenSearch2 = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
@@ -1026,6 +1027,7 @@ $('autoBench').onclick = () => autoBench();
 renderHist();
 renderFormulas();
 $('info').textContent = `engine ${E.ENGINE_VERSION} / registry ${R.SCHEMA} / report ${P.SCHEMA}`;
+$('srBudget').value = String(S.DEFAULT_BUDGET); // 既定予算(search2.jsの定数)
 window.__lab = { loadRegistry, runCompare, getInfo: () => info, autoBench, hist };
 })();
 </script>

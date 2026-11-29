@@ -119,5 +119,6 @@ $('autoBench').onclick = () => autoBench();
 renderHist();
 renderFormulas();
 $('info').textContent = `engine ${E.ENGINE_VERSION} / registry ${R.SCHEMA} / report ${P.SCHEMA}`;
+$('srBudget').value = String(S.DEFAULT_BUDGET); // 既定予算(search2.jsの定数)
 window.__lab = { loadRegistry, runCompare, getInfo: () => info, autoBench, hist };
 })();
