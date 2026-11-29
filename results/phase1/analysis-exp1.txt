@@ -1,0 +1,13 @@
+[小規模・正解あり] 基準との差(正が改善。regretは符号反転済み。*は|差|>2SE)
+budget 8640	halving	n=24	recall10:+0.025±0.020	hit5pct:+0.058±0.034	regret:-0.417±0.365
+budget 8640	halving+light	n=24	recall10:+0.117±0.027*	hit5pct:+0.196±0.056*	regret:-0.092±0.383
+budget 8640	halving+mut	n=24	recall10:+0.008±0.019	hit5pct:+0.033±0.041	regret:-0.782±0.393
+budget 8640	halving+light+mut	n=24	recall10:+0.050±0.026	hit5pct:+0.150±0.047*	regret:-0.398±0.316
+budget 8640	halving+light+final	n=24	recall10:+0.092±0.025*	hit5pct:+0.150±0.053*	regret:+0.056±0.343
+budget 8640	halving+light+mut+final	n=24	recall10:+0.021±0.023	hit5pct:+0.092±0.033*	regret:-0.426±0.311
+budget 25920	halving	n=24	recall10:+0.079±0.024*	hit5pct:+0.158±0.047*	regret:-0.639±0.359
+budget 25920	halving+light	n=24	recall10:+0.108±0.028*	hit5pct:+0.175±0.046*	regret:-0.467±0.343
+budget 25920	halving+mut	n=24	recall10:+0.046±0.018*	hit5pct:+0.071±0.036	regret:-0.692±0.344*
+budget 25920	halving+light+mut	n=24	recall10:+0.100±0.030*	hit5pct:+0.150±0.049*	regret:-0.665±0.363
+budget 25920	halving+light+final	n=24	recall10:+0.108±0.029*	hit5pct:+0.154±0.044*	regret:+0.374±0.286
+budget 25920	halving+light+mut+final	n=24	recall10:+0.100±0.029*	hit5pct:+0.163±0.048*	regret:+0.208±0.324

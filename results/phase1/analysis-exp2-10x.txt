@@ -1,0 +1,2 @@
+[大規模・再評価] 基準との差(正が改善。regretは符号反転済み。*は|差|>2SE)
+budget 86400	halving+light+mut+final	n=24	inTop1:+1.038±0.260*	inTop10:+2.585±0.321*	holdTop1:+1.329±0.486*	holdTop10:+3.174±0.466*

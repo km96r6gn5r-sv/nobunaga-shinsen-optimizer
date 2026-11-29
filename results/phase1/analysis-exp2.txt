@@ -1,0 +1,13 @@
+[大規模・再評価] 基準との差(正が改善。regretは符号反転済み。*は|差|>2SE)
+budget 8640	halving	n=36	inTop1:-2.006±0.504*	inTop10:-3.263±0.499*	holdTop1:-3.441±0.805*	holdTop10:-4.172±0.416*
+budget 8640	halving+light	n=36	inTop1:-0.401±0.296	inTop10:+0.386±0.186*	holdTop1:-0.521±0.490	holdTop10:+0.138±0.288
+budget 8640	halving+mut	n=36	inTop1:-2.191±0.460*	inTop10:-2.220±0.510*	holdTop1:-3.657±0.866*	holdTop10:-3.215±0.570*
+budget 8640	halving+light+mut	n=36	inTop1:-0.293±0.307	inTop10:+0.756±0.259*	holdTop1:-1.341±0.688	holdTop10:+0.291±0.402
+budget 8640	halving+light+final	n=36	inTop1:-0.304±0.241	inTop10:-0.249±0.237	holdTop1:-1.018±0.642	holdTop10:-0.535±0.345
+budget 8640	halving+light+mut+final	n=36	inTop1:-0.649±0.349	inTop10:-0.010±0.302	holdTop1:-1.512±0.677*	holdTop10:-0.274±0.417
+budget 25920	halving	n=36	inTop1:-0.368±0.296	inTop10:+0.124±0.194	holdTop1:-1.014±0.505*	holdTop10:-0.172±0.290
+budget 25920	halving+light	n=36	inTop1:+0.371±0.188	inTop10:+1.537±0.181*	holdTop1:-0.164±0.498	holdTop10:+1.547±0.293*
+budget 25920	halving+mut	n=36	inTop1:-0.233±0.268	inTop10:+0.746±0.279*	holdTop1:-1.044±0.560	holdTop10:+0.400±0.397
+budget 25920	halving+light+mut	n=36	inTop1:+0.224±0.201	inTop10:+2.048±0.215*	holdTop1:-0.384±0.545	holdTop10:+2.268±0.314*
+budget 25920	halving+light+final	n=36	inTop1:+0.402±0.161*	inTop10:+1.212±0.155*	holdTop1:+0.057±0.432	holdTop10:+1.338±0.285*
+budget 25920	halving+light+mut+final	n=36	inTop1:+0.496±0.220*	inTop10:+1.807±0.222*	holdTop1:+0.407±0.553	holdTop10:+2.058±0.356*

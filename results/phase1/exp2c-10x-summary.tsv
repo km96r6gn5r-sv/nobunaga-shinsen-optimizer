@@ -1,0 +1,3 @@
+budget	method	inTop1	inTop10	holdTop1	holdTop10	ownScore	battles
+86400	baseline	97.676	94.919	93.425	89.601	94.820	86400
+86400	halving+light+mut+final	98.714	97.504	94.754	92.775	97.492	86400

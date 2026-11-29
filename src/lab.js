@@ -1,0 +1,75 @@
+(function () {
+'use strict';
+const E = ShinsenEngine, R = ShinsenRegistry, P = ShinsenReport, S = ShinsenSearch2, $ = (id) => document.getElementById(id);
+let info = null, cancelReq = false; // info: toFixture結果(読み込み済みデータ)
+const esc = (s) => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const pct = (x) => x == null ? '-' : (x * 100).toFixed(1) + '%';
+const parse = (t) => { try { return JSON.parse(t); } catch (e) { throw new Error('JSONとして読めません: ' + e.message); } };
+const note = (id, html, cls) => { const el = $(id); el.innerHTML = html; el.className = 'out ' + (cls || ''); };
+
+/* 1. 式の検証状況 */
+function renderFormulas() {
+  const st = E.formulaStatus(), B = { 'measured-unverified': '第三者実測(未検証)', assumption: '設計上の仮定', unverified: '未確認' };
+  $('fbanner').textContent = st.banner;
+  $('ftable').innerHTML = '<tr><th>パラメータ</th><th>値</th><th>状態</th><th>出典/条件</th></tr>' + E.LEDGER.map(e =>
+    `<tr><td>${esc(e.id)}</td><td>${esc(JSON.stringify(e.value))}</td><td class="${e.verified ? 'ok' : 'ng'}">${e.verified ? '検証済み' : B[e.status] || e.status}</td><td>${esc(e.source)}<br><span class="small">${esc(e.condition)}${e.note ? ' / ' + esc(e.note) : ''}</span></td></tr>`).join('');
+}
+
+/* 2. データ登録 */
+function loadRegistry(reg) {
+  const v = R.validate(reg);
+  let html = `<b>${v.ok ? '検証OK' : '検証エラー'}</b>（武将${v.stats.generals || 0}・戦法${v.stats.tactics || 0}・合成=${!!v.stats.synthetic}）`;
+  if (v.errors.length) html += '<ul class="ng">' + v.errors.slice(0, 40).map(x => '<li>' + esc(x) + '</li>').join('') + (v.errors.length > 40 ? `<li>…他${v.errors.length - 40}件</li>` : '') + '</ul>';
+  if (v.warns.length) html += '<ul>' + v.warns.slice(0, 10).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
+  if (v.ok) {
+    const trusted = $('assumed').checked ? ['official', 'verified', 'measured', 'assumption', 'unverified'] : R.TRUSTED;
+    info = R.toFixture(reg, { trusted }); const c = info.coverage, fx = info.fixture;
+    fx.enemies = fx.generals.length >= 9 ? E.genCandidates(fx, 3, 999, { costLimit: fx.costLimit }) : [];
+    html += `<p>採用: 武将${c.generalsIncluded.length}／戦法${c.tacticsIncluded.length}　除外: 武将${c.generalsExcluded.length}／戦法${c.tacticsExcluded.length}　敵編成(探索用): ${fx.enemies.length}</p>`;
+    if (c.notice.length) html += '<ul class="ng">' + c.notice.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
+    if (c.tacticsExcluded.length) html += '<details><summary>除外された戦法(理由つき)</summary><ul>' + c.tacticsExcluded.slice(0, 80).map(x => `<li>${esc(x.name)}(${esc(x.id)}): ${esc(x.reason)}</li>`).join('') + '</ul></details>';
+  } else info = null;
+  note('regout', html, v.ok ? '' : 'bad');
+}
+$('regSample').onclick = () => { $('assumed').checked = true; const reg = R.fromSyntheticFixture(E.makeFixture('medium'), 'lab-sample'); $('regText').value = JSON.stringify(reg, null, 1).slice(0, 2e6); loadRegistry(reg); };
+$('regCheck').onclick = () => { try { loadRegistry(parse($('regText').value)); } catch (e) { note('regout', esc(e.message), 'bad'); } };
+$('regTemplate').onclick = () => { $('regText').value = JSON.stringify({ schemaVersion: R.SCHEMA, meta: { region: '', season: '', gameVersion: '', source: '', collectedAt: '', synthetic: false },
+  generals: [{ id: 'g001', name: '', type: 0, atk: 0, def: 0, int: 0, spd: 0, troops: 0, cost: 0, innate: 't001', tier: 'unverified', source: '' }],
+  tactics: [{ id: 't001', name: '', kind: 'active', rate: 0, cd: 0, allowedTypes: [0, 1, 2, 3], fx: [{ t: 'unsup', tg: 'self' }], text: 'ゲーム内の説明文', status: 'unsupported', tier: 'unverified', source: '' }] }, null, 1); };
+
+/* 3. 戦報比較 */
+function renderCompare(c, battle) {
+  let h = `<p>実戦報 ${c.realReports}件／全${c.reports}件　除外(clean=false): ${c.excluded.notClean}</p><table><tr><th>式</th><th>n(実/合成)</th><th>加重絶対誤差</th><th>偏り</th><th>平均絶対%誤差</th><th>状態</th></tr>`;
+  for (const k in c.models) { const m = c.models[k]; h += `<tr><td>${esc(m.label)}</td><td>${m.nReal}/${m.nSynthetic}</td><td>${pct(m.wAbsErr)}</td><td>${pct(m.bias)}</td><td>${pct(m.mape)}</td><td>${esc(m.status)}</td></tr>`; }
+  h += '</table><p class="small">加重絶対誤差=Σ|予測−観測|/Σ観測。目標10%以下・実戦報30件以上。ゲート通過でも台帳は自動更新されず、監督の承認で「検証済み」にします。</p>';
+  if (battle && battle.length) h += '<b>戦闘全体の比較</b><ul>' + battle.map(b => b.comparable ? `<li>観測の勝者 ${b.observedWinner}（シミュ上の確率 ${pct(b.observedWinnerSimProb)}）／最終兵力が90%区間内: ${b.insideCount}/6</li>` : `<li class="ng">比較不可: ${esc(b.reason)}</li>`).join('') + '</ul>';
+  return h;
+}
+function runCompare(reports) {
+  const bad = []; reports.forEach((r, i) => { const v = P.validateReport(r); if (!v.ok) bad.push(`報告${i}: ` + v.errors.slice(0, 4).join(' / ')); });
+  if (bad.length) { note('cmpout', '<b>戦報の検証エラー</b><ul class="ng">' + bad.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>', 'bad'); return; }
+  const c = P.compareEvents(reports), battle = reports.filter(r => r.sides && r.result).map(r => P.compareBattle(r, info, {}, 300));
+  note('cmpout', renderCompare(c, battle) + `<p class="small">${esc(E.formulaStatus().banner)}</p>`);
+}
+$('cmpRun').onclick = () => { try { const j = parse($('cmpText').value); runCompare(Array.isArray(j) ? j : [j]); } catch (e) { note('cmpout', esc(e.message), 'bad'); } };
+$('cmpSynth').onclick = () => { const m = $('cmpModel').value; const r = P.makeSyntheticEvents(600, 11, { physModel: m }); $('cmpText').value = JSON.stringify(r).slice(0, 4e5); runCompare([r]); };
+
+/* 4. 探索 */
+$('srCancel').onclick = () => { cancelReq = true; };
+$('srRun').onclick = async () => {
+  const fx = info ? info.fixture : E.makeFixture('medium'); if (info && fx.enemies.length < 3) { note('srout', '敵編成を作るには武将9名以上が必要です', 'bad'); return; }
+  cancelReq = false; $('srRun').disabled = true; $('srCancel').disabled = false; note('srout', '探索中…');
+  const ctl = E.mkCtl({ yield: () => new Promise(r => setTimeout(r, 0)), cancelled: () => cancelReq }), rules = E.makeRules();
+  const evalFn = (c, e, t, sb) => E.evalBlock(fx, rules, c, e, t, sb, ctl, []);
+  const t0 = performance.now(); let r;
+  try { r = await S.runMethod($('srMethod').value.replace(' (推奨)', ''), { fx, enemies: fx.enemies, evalFn, budget: +$('srBudget').value, seed: +$('srSeed').value | 0, nGen: 1500 }); }
+  catch (e) { note('srout', esc(e.message), 'bad'); $('srRun').disabled = false; return; }
+  const ms = performance.now() - t0, cov = info ? info.coverage.notice : ['合成データ(実ゲームの結果ではありません)'];
+  const nm = (t) => t.team.u.map(u => esc((fx.generals[u.g].name || u.g) + '[' + u.t.map(x => fx.tactics[x].name || x).join(',') + ']')).join(' / ');
+  note('srout', `<p class="ng">${esc(E.formulaStatus().banner)}</p>${cov.length ? '<ul class="ng">' + cov.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : ''}<p>方式 ${esc($('srMethod').value)}・${r.battles}試合・${ms.toFixed(0)}ms${cancelReq ? '（中断）' : ''}。「探索した範囲内の上位」であり最強の保証ではありません。</p><table><tr><th>#</th><th>編成(大将/副将/副将)</th><th>スコア</th></tr>${r.top.map((t, i) => `<tr><td>${i + 1}</td><td>${nm(t)}</td><td>${t.score.toFixed(1)}</td></tr>`).join('')}</table>`);
+  $('srRun').disabled = false; $('srCancel').disabled = true;
+};
+renderFormulas();
+$('info').textContent = `engine ${E.ENGINE_VERSION} / registry ${R.SCHEMA} / report ${P.SCHEMA}`;
+window.__lab = { loadRegistry, runCompare, getInfo: () => info };
+})();

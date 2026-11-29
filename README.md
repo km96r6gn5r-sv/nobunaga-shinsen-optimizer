@@ -12,3 +12,11 @@
 
 ## 実機測定用の公開(GitHub Pages)
 `docs/index.html` は `dist/shinsen-bench.html` と同一（`node build.js` で両方を生成）。Settings → Pages で Source=`Deploy from a branch`、Branch=`main` / フォルダ=`/docs` を選ぶと、検証ページだけが `https://km96r6gn5r-sv.github.io/nobunaga-shinsen-optimizer/` で公開される（ソースや測定JSONは公開対象外のフォルダ）。ただしリポジトリがPrivateの場合、Pagesの利用可否はGitHubのプランに依存する。
+
+## 第1工程（検証ラボ）
+- `dist/shinsen-lab.html`（公開: `docs/lab.html`）… データ登録・戦報比較・探索を端末内で実行する検証ラボ。
+- `src/registry.js`（登録基盤）、`src/report.js`（戦報比較）、`src/search2.js`（探索方式の比較）。
+- 基準: ブランチ `baseline-bench-v0.1`（コミット 8c0b663、ローカルタグ `bench-v0.1-baseline`）。`node tests/baseline-regression.js` で現行エンジンが基準と同一の結果を出すことを確認。
+- `data/` … 登録のひな形・合成サンプル・手引き。`results/phase1/` … 探索方式の比較実験（`tools/experiment.js`）。
+- テスト: `node tests/run.js`, `node tests/baseline-regression.js`, `node tests/phase1.js`, `node tests/browser-lab.js`
+- 報告書: `REPORT-phase1.md`

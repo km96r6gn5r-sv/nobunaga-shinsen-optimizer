@@ -85,7 +85,7 @@ const SRC = {
 };
 const T3 = '第三者実測', AS = '設計上の仮定', UN = '未確認';
 function L(id, value, tier, source, cond, note) {
-  return { id, value, tier, region: '日本(記事の対象版・地域は未確認)', version: '未確認', source, surveyed: '2026-11-29', condition: cond, note: note || '' };
+  return { status: tier === T3 ? 'measured-unverified' : tier === AS ? 'assumption' : 'unverified', verified: false, id, value, tier, region: '日本(記事の対象版・地域は未確認)', version: '未確認', source, surveyed: '2026-11-29', condition: cond, note: note || '' };
 }
 const LEDGER = [
   L('compat.adv', 1.125, T3, SRC.compat, '中立比・バフなし', '公式値ではない。バフ併用/地域/版差は未確認'),
@@ -387,9 +387,10 @@ async function runTrialsAsync(ctx, seed, from, to, acc, ctl) {
 /* ---------- 合成フィクスチャ ---------- */
 const WL = { light: 1, medium: 2, heavy: 3 };
 const TGT_N = { e1: 1, e2: 2, e3: 3, self: 1, a1: 1, aAll: 3 };
-function makeFixture(workload) {
+function makeFixture(workload, worldSeed) {
   const W = WL[workload]; if (!W) throw new Error('workload: ' + workload);
-  const rg = mulberry(20261129), rt = mulberry(hash32(20261130, W));
+  const ws = worldSeed || 0; // 0/未指定=基準(bench-v0.1)と同一の世界。>0で別の合成世界(過剰適合の確認用)
+  const rg = mulberry(ws ? hash32(20261129, ws) : 20261129), rt = mulberry(ws ? hash32(hash32(20261130, ws), W) : hash32(20261130, W));
   const ri = (lo, hi, r) => lo + Math.floor(r() * (hi - lo + 1));
   const generals = [];
   for (let i = 0; i < 30; i++) generals.push({ id: i, name: 'G' + (i < 10 ? '0' : '') + i, type: Math.floor(rg() * 4),
@@ -438,8 +439,8 @@ function makeFixture(workload) {
     tac.val = v * (kind === K_PASSIVE ? 1 : tac.rate * (kind === K_PREP ? 0.9 : 1));
     tactics.push(tac);
   }
-  const fx = { version: FIXTURE_VERSION, workload, generals, tactics, enemies: [], costLimit: 9 };
-  fx.enemies = genCandidates(fx, 3, 999, { costLimit: 9 });
+  const fx = { version: FIXTURE_VERSION, workload, worldSeed: ws, generals, tactics, enemies: [], costLimit: 9 };
+  fx.enemies = genCandidates(fx, 3, ws ? hash32(999, ws) : 999, { costLimit: 9 });
   return fx;
 }
 
@@ -457,7 +458,7 @@ function isLegal(fx, team, cons) {
     if (s.t[0] === s.t[1]) return '追加戦法重複';
     for (const tid of s.t) {
       const t = fx.tactics[tid];
-      if (!t || tid < 30) return '追加戦法として不正';
+      if (!t || (t.innateOnly === undefined ? tid < 30 : t.innateOnly)) return '追加戦法として不正';
       if (ts.has(tid)) return '戦法重複(部隊内)'; ts.add(tid);
       if (!(t.allowed & (1 << g.type))) return '兵種適性外';
       if (cons.ownedTactics && !cons.ownedTactics.includes(tid)) return '所持外戦法';
@@ -472,9 +473,10 @@ function canon(u) { // 副将順と追加戦法順を正規化(合成データ�
   const t = u.map(s => ({ g: s.g, t: s.t.slice().sort((a, b) => a - b) }));
   const dep = t.slice(1).sort((a, b) => a.g - b.g); return { u: [t[0], dep[0], dep[1]] };
 }
+function extraTacticIds(fx) { return fx.tactics.filter(t => t.innateOnly === undefined ? t.id >= 30 : !t.innateOnly).map(t => t.id); }
 function genCandidates(fx, n, seed, cons, pools) {
   const rng = mulberry(hash32(seed, 77));
-  const gp = (pools && pools.gen) || fx.generals.map(g => g.id), tp = (pools && pools.tac) || Array.from({ length: 30 }, (_, i) => 30 + i);
+  const gp = (pools && pools.gen) || fx.generals.map(g => g.id), tp = (pools && pools.tac) || extraTacticIds(fx);
   const out = [], seen = new Set(); let tries = 0, max = Math.max(n * 40, 3000);
   while (out.length < n && tries++ < max) {
     const g3 = ((cons && cons.locked) || []).slice(0, 3); while (g3.length < 3) { const g = gp[(rng() * gp.length) | 0]; if (!g3.includes(g)) g3.push(g); }
@@ -567,9 +569,28 @@ async function searchPipeline(o) {
 // 同期評価(Node/テスト用)
 function syncEvalFn(fx, rules) { return (c, e, n, sb) => evalBlock(fx, rules, c, e, n, sb, null, []); }
 
+/* ---------- 戦報比較用: 乱数・丸めなしの期待ダメージ ---------- */
+// p: {atk,def,int,troops,srcType,dstType,kind(0通常/1兵刃戦法/2計略),coef,dealtPct,takenPct}  rules: 式のモデル選択に使う
+function predictDamage(p, rules) {
+  const R = mergeDeep(rules || DEFAULT_RULES, { rand: { mode: 'none' }, round: { at: 'none' } }), S = newState();
+  S.base[0] = p.atk || 0; S.base[1] = 0; S.base[2] = p.int || 0; S.type[0] = p.srcType || 0;
+  S.base[4 + 1] = p.def || 0; S.base[4 + 2] = p.dstInt || 0; S.type[1] = p.dstType != null ? p.dstType : (p.srcType || 0);
+  S.troops[0] = p.troops; S.troops[1] = 1;
+  S.bAttr.fill(-1); S.bExp.fill(-1);
+  if (p.dealtPct) { S.bAttr[0] = A_DEALT; S.bAmt[0] = p.dealtPct; S.bExp[0] = 99; }
+  if (p.takenPct) { S.bAttr[NB] = A_TAKEN; S.bAmt[NB] = p.takenPct; S.bExp[NB] = 99; }
+  return dmg(S, R, 0, 1, p.kind || 0, p.coef == null ? 1 : p.coef, () => 0.5, 1);
+}
+// 計算式・パラメータの検証状況の集計。verifiedが0件なら「未検証の式を含む」を明示する
+function formulaStatus(ledger) {
+  ledger = ledger || LEDGER; const by = { verified: 0, 'measured-unverified': 0, assumption: 0, unverified: 0 };
+  for (const e of ledger) by[e.verified ? 'verified' : e.status] = (by[e.verified ? 'verified' : e.status] || 0) + 1;
+  return { counts: by, total: ledger.length, allVerified: by.verified === ledger.length,
+    banner: by.verified === ledger.length ? '全パラメータ検証済み' : `未検証の式を含む（検証済み${by.verified}/${ledger.length}、第三者実測のみ${by['measured-unverified']}、仮定${by.assumption}、未確認${by.unverified}）。結果は実ゲームの予測として扱わないこと` };
+}
 /* ---------- 公開 ---------- */
 const E = { ENGINE_VERSION, FIXTURE_VERSION, LEDGER, DEFAULT_RULES, makeRules, hash32, mulberry, now, makeFixture, prepare, runBattle, runTrials, runTrialsAsync,
-  newAcc, mergeAcc, mkCtl, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
+  newAcc, mergeAcc, mkCtl, canon, predictDamage, formulaStatus, extraTacticIds, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
   _i: { dmg, effAttr, applyBuff, hasState, pct, A_ATK, A_DEF, A_INT, A_SPD, A_DEALT, A_TAKEN, A_REGEN, A_STUN, K_PASSIVE, K_ACTIVE, K_PREP, K_PURSUIT } };
 G.ShinsenEngine = E;
 if (typeof module !== 'undefined' && module.exports) module.exports = E;

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data:">
+<title>真戦 検証ラボ 第1工程</title>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--ink:#1f2a33;--mut:#5a6b78;--line:#cfdae1;--acc:#176587;--ok:#1b7a3a;--ng:#a02b2b}
+@media(prefers-color-scheme:dark){:root{--bg:#12191f;--card:#1b252d;--ink:#e4ecf1;--mut:#9bb0be;--line:#33444f;--acc:#6bb8d6;--ok:#6fd08c;--ng:#ff8c8c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Hiragino Sans",sans-serif}
+header{padding:1rem 16px;background:#172c3a;color:#fff}header h1{font-size:1.2rem;margin:.2rem 0}header p{margin:.2rem 0;font-size:.85rem;color:#cfe0e8}
+main{max-width:980px;margin:auto;padding:12px 16px 40px}section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0;overflow-x:auto}
+h2{font-size:1.05rem;margin:0 0 .5rem;color:var(--acc)}.warn,.bad{border-left:4px solid var(--ng);padding:.5rem .8rem;background:rgba(160,43,43,.08);font-size:.9rem}
+textarea,select,input{width:100%;font:12px/1.5 ui-monospace,monospace;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+select,input{font:inherit}input[type=checkbox]{width:auto}
+button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;margin:3px 3px 3px 0}button.sub{background:transparent;color:var(--acc)}button:disabled{opacity:.45}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:.82rem}td,th{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}th{background:rgba(23,101,135,.12)}
+.ok{color:var(--ok)}.ng{color:var(--ng)}.small{font-size:.8rem;color:var(--mut)}.out{margin-top:.5rem;font-size:.9rem}ul{padding-left:1.1rem;margin:.3rem 0}
+</style></head><body>
+<header><p>第1工程｜検証ラボ</p><h1>データ登録・戦報比較・探索（端末内で完結）</h1><p id="info"></p></header>
+<main>
+<section><div class="warn"><b>注意：</b>登録できる実データ・戦報はあなたが用意したものだけです。このページは外部通信をしません。合成サンプルの結果は実ゲームの結果ではありません。</div></section>
+<section><h2>1. 計算式・パラメータの検証状況</h2><p id="fbanner" class="bad"></p><table id="ftable"></table>
+<p class="small">「検証済み」は、実ゲームの戦報で独立検証し監督が承認したものだけ。現時点では0件です。</p></section>
+<section><h2>2. 武将・戦法データの登録</h2>
+<button id="regSample">合成サンプルを読み込む</button><button id="regTemplate" class="sub">空のひな形</button><button id="regCheck" class="sub">検証して取り込む</button>
+<label class="small"><input type="checkbox" id="assumed"> 第三者実測(未検証)以下の根拠区分(仮定・未確認)も計算に採用する(合成サンプル用。既定は採用しない)</label>
+<textarea id="regText" rows="8" placeholder="registry-0.1 のJSONを貼り付け"></textarea><div id="regout" class="out"></div></section>
+<section><h2>3. 実ゲーム戦報とシミュレーションの比較</h2>
+<textarea id="cmpText" rows="6" placeholder="report-0.1 のJSON(1件または配列)を貼り付け"></textarea>
+<button id="cmpRun">比較する</button> <select id="cmpModel" style="width:auto"><option value="B">式Bで作った</option><option value="A">式Aで作った</option></select><button id="cmpSynth" class="sub">合成戦報で動作確認</button>
+<div id="cmpout" class="out"></div></section>
+<section><h2>4. 編成の探索</h2>
+<select id="srMethod"></select><select id="srBudget" style="margin-top:4px"><option value="8640">試合予算 8640(基準規模)</option><option value="25920" selected>試合予算 25920(推奨)</option><option value="86400">試合予算 86400</option></select><input id="srSeed" type="number" value="42">
+<button id="srRun">探索する</button><button id="srCancel" class="sub" disabled>中断</button><div id="srout" class="out"></div></section>
+</main>
+<script>{{ENGINE}}</script><script>{{SEARCH2}}</script><script>{{REGISTRY}}</script><script>{{REPORT}}</script>
+<script>document.getElementById('srMethod').innerHTML=ShinsenSearch2.METHODS.map(function(m){return '<option'+(m===ShinsenSearch2.RECOMMENDED?' selected':'')+'>'+m+(m===ShinsenSearch2.RECOMMENDED?' (推奨)':'')+'</option>'}).join('')</script>
+<script>{{LAB}}</script>
+</body></html>

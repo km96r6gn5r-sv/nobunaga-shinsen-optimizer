@@ -1,0 +1,14 @@
+{
+  "note": "監督のiPhone実機(Safari・GitHub Pages・Worker=blob)の測定結果から主要値を転記した基準記録。全文JSONは別途監督が保管。合成データによる性能値であり、ゲーム再現精度ではない。",
+  "baselineTag": "bench-v0.1-baseline",
+  "baselineCommit": "8c0b663",
+  "device": {"os": "iPhone OS 18.7(UA表記)", "browser": "Safari 26.6.3", "cores": 4, "workers": 1, "seed": 42, "workload": "medium"},
+  "measurements": [
+    {"case": "P01", "trials": 1000, "elapsedMs": 18, "checksum": "2142859613"},
+    {"case": "P01", "trials": 10000, "elapsedMs": 137, "checksum": "1811755141", "supervisorRerunMs": 143},
+    {"case": "P02", "battles": 8640, "elapsedMs": 138, "top1": "0:40,43|1:39,42|29:48,52", "top1Score": 97.2},
+    {"case": "P03", "cancelLatencyMs": 24},
+    {"case": "P05", "battles": 207360, "elapsedMs": 3160, "supervisorRerunMs": 3221, "scoreGapPct": 1.35, "top10Recall": 1, "baseTop10MissedBeforeStage1": 6}
+  ],
+  "verdict": "第0工程 条件付き合格(監督判定)"
+}

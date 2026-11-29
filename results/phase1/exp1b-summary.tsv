@@ -1,0 +1,7 @@
+budget	method	recall10	hit5pct	regret	q10	battles
+8640	baseline	0.108	0.458	1.697	0.948	8640
+8640	halving+light+final	0.200	0.608	1.641	0.960	8634
+8640	halving+light+mut+final	0.129	0.550	2.123	0.955	8616
+25920	baseline	0.158	0.563	1.385	0.958	25920
+25920	halving+light+final	0.267	0.717	1.011	0.970	25896
+25920	halving+light+mut+final	0.258	0.725	1.178	0.970	25896

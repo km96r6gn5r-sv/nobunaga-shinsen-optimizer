@@ -1,0 +1,52 @@
+{
+ "schemaVersion": "registry-0.1",
+ "meta": {
+  "region": "",
+  "season": "",
+  "gameVersion": "",
+  "source": "",
+  "collectedAt": "",
+  "synthetic": false
+ },
+ "generals": [
+  {
+   "id": "g001",
+   "name": "",
+   "type": 0,
+   "atk": 0,
+   "def": 0,
+   "int": 0,
+   "spd": 0,
+   "troops": 0,
+   "cost": 0,
+   "innate": "t001",
+   "tier": "unverified",
+   "source": ""
+  }
+ ],
+ "tactics": [
+  {
+   "id": "t001",
+   "name": "",
+   "kind": "active",
+   "rate": 0,
+   "cd": 0,
+   "allowedTypes": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "fx": [
+    {
+     "t": "unsup",
+     "tg": "self"
+    }
+   ],
+   "text": "ゲーム内の説明文",
+   "status": "unsupported",
+   "tier": "unverified",
+   "source": ""
+  }
+ ]
+}
