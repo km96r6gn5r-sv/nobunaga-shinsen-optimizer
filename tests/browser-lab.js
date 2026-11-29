@@ -1,7 +1,7 @@
 // 検証ラボ(dist/shinsen-lab.html)の画面操作の確認
 const { chromium } = require('playwright'); const path = require('path');
 (async () => {
-  const b = await chromium.launch(); const pg = await b.newPage(); const perr = []; pg.on('pageerror', e => perr.push(e.message));
+  const b = await chromium.launch(); const ctx = await b.newContext({ permissions: ['clipboard-read', 'clipboard-write'] }); const pg = await ctx.newPage(); const perr = []; pg.on('pageerror', e => perr.push(e.message));
   await pg.goto('file://' + path.resolve(__dirname, '../dist/shinsen-lab.html')); let fail = 0;
   const chk = (n, ok, d) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (d ? ' — ' + d : '')); if (!ok) fail++; };
   chk('式の状態: 検証済み0の警告', /検証済み0\/22/.test(await pg.textContent('#fbanner')) && (await pg.$$('#ftable tr')).length === 23);
@@ -21,5 +21,18 @@ const { chromium } = require('playwright'); const path = require('path');
   await pg.waitForFunction(() => /試合・/.test(document.getElementById('srout').textContent), null, { timeout: 60000 });
   t = await pg.textContent('#srout');
   chk('探索: 結果表と未検証警告・最強の保証ではない旨', /未検証の式を含む/.test(t) && /最強の保証ではありません/.test(t) && (await pg.$$('#srout tr')).length === 11, t.slice(0, 60));
+  // 測定履歴: 1回の探索が履歴に積まれ、コピーできる
+  await pg.evaluate(() => { localStorage.setItem('lab-hist', '[]'); }); await pg.reload(); await pg.click('#regSample');
+  await pg.selectOption('#srBudget', '8640'); await pg.selectOption('#srMethod', 'baseline'); await pg.click('#srRun');
+  await pg.waitForFunction(() => /履歴に記録しました/.test(document.getElementById('srout').textContent), null, { timeout: 60000 });
+  chk('履歴: 1回の探索が履歴表に積まれる', (await pg.$$('#histTable tr')).length === 2 && /1件/.test(await pg.textContent('#histInfo')));
+  await pg.fill('#device', 'テスト端末'); await pg.click('#histCopy'); await pg.waitForTimeout(150);
+  const clip = JSON.parse(await pg.evaluate(() => navigator.clipboard.readText()));
+  chk('履歴コピー: 端末・時間・中央値・式の警告を含む', clip.runs.length === 1 && clip.runs[0].ms > 0 && clip.medians[0].medianMs > 0 && clip.device.device === 'テスト端末' && /未検証/.test(clip.formulaStatus), JSON.stringify(clip.medians[0]).slice(0, 120));
+  await pg.evaluate(() => window.__lab.autoBench({ reps: 2, conds: [['baseline', 8640], ['halving+light+mut+final', 8640]] }));
+  const c2 = JSON.parse(await pg.evaluate(() => navigator.clipboard.readText()));
+  chk('自動測定: 条件×回数が履歴に入り、終了時に自動コピー(ウォームアップは記録しない)', c2.runs.length === 5 && c2.medians.length === 2 && c2.medians.every(m => m.runs >= 2), `runs=${c2.runs.length}`);
+  await pg.reload(); chk('履歴は再読み込み後も残る', /5件/.test(await pg.textContent('#histInfo')));
+  await pg.click('#histClear'); chk('履歴の消去', /0件/.test(await pg.textContent('#histInfo')));
   console.log('pageerrors:', perr); console.log(fail ? fail + ' FAIL' : 'ALL PASS'); await b.close(); process.exit(fail ? 1 : 0);
 })();

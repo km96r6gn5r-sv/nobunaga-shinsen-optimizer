@@ -54,22 +54,70 @@ function runCompare(reports) {
 $('cmpRun').onclick = () => { try { const j = parse($('cmpText').value); runCompare(Array.isArray(j) ? j : [j]); } catch (e) { note('cmpout', esc(e.message), 'bad'); } };
 $('cmpSynth').onclick = () => { const m = $('cmpModel').value; const r = P.makeSyntheticEvents(600, 11, { physModel: m }); $('cmpText').value = JSON.stringify(r).slice(0, 4e5); runCompare([r]); };
 
-/* 4. 探索 */
+/* 4. 探索 + 測定履歴 */
+const hist = []; try { const h = JSON.parse(localStorage.getItem('lab-hist') || '[]'); if (Array.isArray(h)) hist.push(...h); } catch (e) {}
+const saveHist = () => { try { localStorage.setItem('lab-hist', JSON.stringify(hist.slice(-200))); } catch (e) {} };
+const baseName = (v) => String(v).replace(' (推奨)', '');
+const median = (a) => { const x = a.slice().sort((p, q) => p - q), m = x.length >> 1; return x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2; };
+function renderHist() {
+  $('histTable').innerHTML = '<tr><th>#</th><th>方式</th><th>予算</th><th>seed</th><th>試合</th><th>ms</th><th>1位</th><th>上位10平均</th></tr>' +
+    hist.slice(-30).map((h, i) => `<tr><td>${hist.length - Math.min(30, hist.length) + i + 1}</td><td>${esc(h.method)}</td><td>${h.budget}</td><td>${h.seed}</td><td>${h.battles}</td><td><b>${h.ms}</b></td><td>${h.top1}</td><td>${h.top10}</td></tr>`).join('');
+  $('histInfo').textContent = `${hist.length}件の測定を記録（直近30件を表示。コピーには全件が入ります）`;
+}
+function histSummary() {
+  const g = {}; hist.forEach(h => { (g[h.method + '|' + h.budget + '|' + h.seed] = g[h.method + '|' + h.budget + '|' + h.seed] || []).push(h); });
+  const medians = Object.entries(g).map(([k, a]) => { const [m, b, sd] = k.split('|'); return { method: m, budget: +b, seed: +sd, runs: a.length, msList: a.map(x => x.ms), medianMs: median(a.map(x => x.ms)), maxMs: Math.max(...a.map(x => x.ms)), top1: a[a.length - 1].top1, top10Mean: a[a.length - 1].top10 }; });
+  return { note: '検証ラボ(主スレッド実行・30msごとにyield)での探索時間。合成データによる参考値。基準ページのWorker計測とは条件が異なる',
+    device: { ua: navigator.userAgent, cores: navigator.hardwareConcurrency || null, visibility: document.visibilityState, online: navigator.onLine, secure: window.isSecureContext, screen: `${screen.width}x${screen.height}@${devicePixelRatio}`, charging: $('charging').value, lowPower: $('lowpower').value, device: $('device').value || '(未入力)' },
+    medians, runs: hist, formulaStatus: E.formulaStatus().banner, exportedAt: new Date().toISOString() };
+}
+async function copyText(t) {
+  let ok = false; try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) {}
+  if (!ok) { try { const ta = $('histText'); ta.value = t; ta.focus(); ta.select(); ta.setSelectionRange(0, t.length); ok = document.execCommand('copy'); } catch (e) {} }
+  $('histText').value = t; return ok;
+}
+$('histCopy').onclick = async () => { if (!hist.length) { $('histMsg').textContent = 'まだ測定がありません'; return; } const t = JSON.stringify(histSummary(), null, 1); const ok = await copyText(t); $('histMsg').textContent = ok ? `コピーしました（${hist.length}件・${t.length}文字）` : 'コピーに失敗。下の欄を長押しして全選択→コピーしてください'; };
+$('histClear').onclick = () => { hist.length = 0; saveHist(); renderHist(); $('histMsg').textContent = '履歴を消去しました'; };
 $('srCancel').onclick = () => { cancelReq = true; };
-$('srRun').onclick = async () => {
-  const fx = info ? info.fixture : E.makeFixture('medium'); if (info && fx.enemies.length < 3) { note('srout', '敵編成を作るには武将9名以上が必要です', 'bad'); return; }
-  cancelReq = false; $('srRun').disabled = true; $('srCancel').disabled = false; note('srout', '探索中…');
+function currentFixture() { const fx = info ? info.fixture : E.makeFixture('medium'); return fx; }
+// 1回の探索を実行して履歴に積む。戻り値: {r, ms}
+async function execSearch(method, budget, seed, fx) {
   const ctl = E.mkCtl({ yield: () => new Promise(r => setTimeout(r, 0)), cancelled: () => cancelReq }), rules = E.makeRules();
   const evalFn = (c, e, t, sb) => E.evalBlock(fx, rules, c, e, t, sb, ctl, []);
-  const t0 = performance.now(); let r;
-  try { r = await S.runMethod($('srMethod').value.replace(' (推奨)', ''), { fx, enemies: fx.enemies, evalFn, budget: +$('srBudget').value, seed: +$('srSeed').value | 0, nGen: 1500 }); }
-  catch (e) { note('srout', esc(e.message), 'bad'); $('srRun').disabled = false; return; }
-  const ms = performance.now() - t0, cov = info ? info.coverage.notice : ['合成データ(実ゲームの結果ではありません)'];
+  const t0 = performance.now(); const r = await S.runMethod(method, { fx, enemies: fx.enemies, evalFn, budget, seed, nGen: 1500 }); const ms = performance.now() - t0;
+  if (!cancelReq && r.top.length) { hist.push({ at: new Date().toISOString(), method, budget, seed, battles: r.battles, ms: Math.round(ms), top1: +r.top[0].score.toFixed(1), top10: +(r.top.reduce((a, t) => a + t.score, 0) / r.top.length).toFixed(2) }); saveHist(); renderHist(); }
+  return { r, ms };
+}
+function showResult(r, ms, fx, method) {
+  const cov = info ? info.coverage.notice : ['合成データ(実ゲームの結果ではありません)'];
   const nm = (t) => t.team.u.map(u => esc((fx.generals[u.g].name || u.g) + '[' + u.t.map(x => fx.tactics[x].name || x).join(',') + ']')).join(' / ');
-  note('srout', `<p class="ng">${esc(E.formulaStatus().banner)}</p>${cov.length ? '<ul class="ng">' + cov.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : ''}<p>方式 ${esc($('srMethod').value)}・${r.battles}試合・${ms.toFixed(0)}ms${cancelReq ? '（中断）' : ''}。「探索した範囲内の上位」であり最強の保証ではありません。</p><table><tr><th>#</th><th>編成(大将/副将/副将)</th><th>スコア</th></tr>${r.top.map((t, i) => `<tr><td>${i + 1}</td><td>${nm(t)}</td><td>${t.score.toFixed(1)}</td></tr>`).join('')}</table>`);
-  $('srRun').disabled = false; $('srCancel').disabled = true;
+  note('srout', `<p><b>${esc(method)}・${r.battles}試合・${ms.toFixed(0)}ms</b>${cancelReq ? '（中断・履歴には記録しません）' : '（履歴に記録しました）'}。「探索した範囲内の上位」であり最強の保証ではありません。</p><p class="ng">${esc(E.formulaStatus().banner)}</p>${cov.length ? '<ul class="ng">' + cov.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : ''}<table><tr><th>#</th><th>編成(大将/副将/副将)</th><th>スコア</th></tr>${r.top.map((t, i) => `<tr><td>${i + 1}</td><td>${nm(t)}</td><td>${t.score.toFixed(1)}</td></tr>`).join('')}</table>`);
+}
+const busy = (b) => { document.querySelectorAll('button.run').forEach(x => x.disabled = b); $('srCancel').disabled = !b; };
+$('srRun').onclick = async () => {
+  const fx = currentFixture(); if (info && fx.enemies.length < 3) { note('srout', '敵編成を作るには武将9名以上が必要です', 'bad'); return; }
+  cancelReq = false; busy(true); note('srout', '探索中…');
+  try { const m = baseName($('srMethod').value), { r, ms } = await execSearch(m, +$('srBudget').value, +$('srSeed').value | 0, fx); showResult(r, ms, fx, m); } catch (e) { note('srout', esc(e.message), 'bad'); }
+  busy(false);
 };
+// 自動測定: 条件ごとに reps 回(既定3)。終わったら履歴をコピー
+const AUTO = [['baseline', 8640], ['halving+light+mut+final', 25920], ['halving+light+mut+final', 86400]];
+async function autoBench(opts) {
+  opts = Object.assign({ reps: 3, conds: AUTO, seed: 42, copy: true }, opts); const fx = currentFixture();
+  if (info && fx.enemies.length < 3) { note('srout', '敵編成を作るには武将9名以上が必要です', 'bad'); return; }
+  cancelReq = false; busy(true); const total = opts.conds.length * opts.reps; let n = 0;
+  try {
+    await execSearch('baseline', 8640, opts.seed + 1000, fx).then(() => hist.pop()) // ウォームアップ(履歴には残さない)
+      .catch(() => {}); renderHist();
+    for (const [m, b] of opts.conds) for (let i = 0; i < opts.reps && !cancelReq; i++) { note('srout', `自動測定中… ${++n}/${total}（${esc(m)}・${b}）`); await execSearch(m, b, opts.seed, fx); }
+    note('srout', cancelReq ? '自動測定を中断しました' : `自動測定が完了しました（${total}回）。「履歴をコピー」を押して貼り付けてください`);
+    if (!cancelReq && opts.copy) $('histCopy').click();
+  } catch (e) { note('srout', esc(e.message), 'bad'); }
+  busy(false);
+}
+$('autoBench').onclick = () => autoBench();
+renderHist();
 renderFormulas();
 $('info').textContent = `engine ${E.ENGINE_VERSION} / registry ${R.SCHEMA} / report ${P.SCHEMA}`;
-window.__lab = { loadRegistry, runCompare, getInfo: () => info };
+window.__lab = { loadRegistry, runCompare, getInfo: () => info, autoBench, hist };
 })();

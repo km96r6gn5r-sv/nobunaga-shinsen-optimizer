@@ -12,7 +12,7 @@ h2{font-size:1.05rem;margin:0 0 .5rem;color:var(--acc)}.warn,.bad{border-left:4p
 textarea,select,input{width:100%;font:12px/1.5 ui-monospace,monospace;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
 select,input{font:inherit}input[type=checkbox]{width:auto}
 button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;margin:3px 3px 3px 0}button.sub{background:transparent;color:var(--acc)}button:disabled{opacity:.45}
-table{border-collapse:collapse;width:100%;min-width:560px;font-size:.82rem}td,th{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top}th{background:rgba(23,101,135,.12)}
+table{border-collapse:collapse;width:100%;min-width:620px;font-size:.82rem}td,th{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top;min-width:3.5em;word-break:break-word}#histTable{min-width:0}th{background:rgba(23,101,135,.12)}
 .ok{color:var(--ok)}.ng{color:var(--ng)}.small{font-size:.8rem;color:var(--mut)}.out{margin-top:.5rem;font-size:.9rem}ul{padding-left:1.1rem;margin:.3rem 0}
 </style></head><body>
 <header><p>第1工程｜検証ラボ</p><h1>データ登録・戦報比較・探索（端末内で完結）</h1><p id="info"></p></header>
@@ -30,7 +30,12 @@ table{border-collapse:collapse;width:100%;min-width:560px;font-size:.82rem}td,th
 <div id="cmpout" class="out"></div></section>
 <section><h2>4. 編成の探索</h2>
 <select id="srMethod"></select><select id="srBudget" style="margin-top:4px"><option value="8640">試合予算 8640(基準規模)</option><option value="25920" selected>試合予算 25920(推奨)</option><option value="86400">試合予算 86400</option></select><input id="srSeed" type="number" value="42">
-<button id="srRun">探索する</button><button id="srCancel" class="sub" disabled>中断</button><div id="srout" class="out"></div></section>
+<button id="srRun" class="run">探索する</button><button id="autoBench" class="run">3条件×3回を自動測定</button><button id="srCancel" class="sub" disabled>中断</button>
+<p class="small">自動測定: baseline・8640／推奨方式・25920／推奨方式・86400 を各3回（seed 42）。終わると履歴を自動でコピーします。</p><div id="srout" class="out"></div></section>
+<section><h2>5. 測定履歴（探索時間）</h2>
+<input id="device" placeholder="端末名(例: iPhone 15)" style="margin-bottom:4px"><div style="display:flex;gap:6px"><select id="charging"><option>充電: 不明</option><option>充電中</option><option>非充電</option></select><select id="lowpower"><option>低電力: 不明</option><option>低電力オン</option><option>低電力オフ</option></select></div>
+<button id="histCopy">履歴をコピー</button><button id="histClear" class="sub">履歴を消去</button><p id="histMsg" class="small" aria-live="polite"></p><p id="histInfo" class="small"></p><table id="histTable"></table>
+<textarea id="histText" rows="4" readonly placeholder="コピーに失敗したときはここに全文が出ます"></textarea></section>
 </main>
 <script>{{ENGINE}}</script><script>{{SEARCH2}}</script><script>{{REGISTRY}}</script><script>{{REPORT}}</script>
 <script>document.getElementById('srMethod').innerHTML=ShinsenSearch2.METHODS.map(function(m){return '<option'+(m===ShinsenSearch2.RECOMMENDED?' selected':'')+'>'+m+(m===ShinsenSearch2.RECOMMENDED?' (推奨)':'')+'</option>'}).join('')</script>
