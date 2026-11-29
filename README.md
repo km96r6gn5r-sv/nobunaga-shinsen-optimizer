@@ -9,3 +9,6 @@
 - `REPORT.md` … 実装内容・検証結果・未解決事項
 
 戦闘式・データは合成の仮置きで、実ゲームの再現精度を示すものではありません。探索パラメータは性能測定の基準として固定（実機測定後に改善設計）。
+
+## 実機測定用の公開(GitHub Pages)
+`docs/index.html` は `dist/shinsen-bench.html` と同一（`node build.js` で両方を生成）。Settings → Pages で Source=`Deploy from a branch`、Branch=`main` / フォルダ=`/docs` を選ぶと、検証ページだけが `https://km96r6gn5r-sv.github.io/nobunaga-shinsen-optimizer/` で公開される（ソースや測定JSONは公開対象外のフォルダ）。ただしリポジトリがPrivateの場合、Pagesの利用可否はGitHubのプランに依存する。

@@ -1,0 +1,1237 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob: data:; child-src blob: data:; connect-src 'none'; img-src data:">
+<title>真戦 編成最適化 性能検証 bench-v0.1</title>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--ink:#1f2a33;--mut:#5a6b78;--line:#cfdae1;--acc:#176587;--ok:#1b7a3a;--ng:#a02b2b}
+@media(prefers-color-scheme:dark){:root{--bg:#12191f;--card:#1b252d;--ink:#e4ecf1;--mut:#9bb0be;--line:#33444f;--acc:#6bb8d6;--ok:#6fd08c;--ng:#ff8c8c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Hiragino Sans",sans-serif}
+header{padding:1rem 16px;background:#172c3a;color:#fff}header h1{font-size:1.2rem;margin:.2rem 0}header p{margin:.2rem 0;font-size:.85rem;color:#cfe0e8}
+main{max-width:980px;margin:auto;padding:12px 16px 40px}section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0}
+h2{font-size:1.05rem;margin:0 0 .5rem;color:var(--acc)}.warn{border-left:4px solid var(--ng);padding:.5rem .8rem;background:rgba(160,43,43,.08);font-size:.9rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}label{display:block;font-size:.8rem;color:var(--mut)}
+input,select,textarea{width:100%;font:inherit;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;margin:3px 3px 3px 0}button.sub{background:transparent;color:var(--acc)}button:disabled{opacity:.45}
+.bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin:.4rem 0}.bar div{height:100%;width:0;background:var(--acc)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:640px;font-size:.85rem}td,th{border:1px solid var(--line);padding:5px 7px;text-align:left;vertical-align:top}th{background:rgba(23,101,135,.12)}
+td.ok,li.ok{color:var(--ok)}td.ng,li.ng{color:var(--ng)}pre,textarea{font:12px/1.5 ui-monospace,monospace}pre{background:var(--bg);padding:8px;border-radius:6px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+ul{padding-left:1.1rem;margin:.3rem 0;font-size:.85rem}.small{font-size:.8rem;color:var(--mut);word-break:break-all}
+</style></head><body>
+<header><p>第0工程｜性能検証ページ</p><h1>真戦 端末内編成最適化 ベンチマーク（bench-v0.1）</h1><p>合成データ synthetic-v1／計算は端末内で完結（外部通信はCSPで遮断）</p></header>
+<main>
+<section><div class="warn"><b>注意：</b>このページの戦闘式・データは<b>合成の仮置き</b>で、実ゲームの再現精度を示すものではありません。測るのは処理性能・安定性・再現性・探索品質だけです。PC/ヘッドレスの結果を iPhone/iPad 実機の合格として扱わないでください。</div>
+<p id="embedWarn" class="warn" hidden><b>アプリ内プレビュー/WebViewで開かれています。</b>Worker・通信遮断・性能の結果が Safari 単体と異なります。可能なら Safari で HTTPS 配信のURLを開いて測定してください。</p>
+<p id="reload" class="warn" hidden>前回の実行中にリロードまたはクラッシュした可能性があります（P03の reload=true として記録されます）。</p></section>
+
+<section><h2>1. 端末・条件</h2><div class="grid">
+<div><label>端末型式（手入力）</label><input id="device" placeholder="例: iPhone 15 / iPad Air"></div>
+<div><label>充電中</label><select id="charging"><option>不明</option><option>はい</option><option>いいえ</option></select></div>
+<div><label>低電力モード</label><select id="lowpower"><option>不明</option><option>オン</option><option>オフ</option></select></div>
+<div><label>Worker数</label><select id="workers"><option value="1" selected>1（必須比較）</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
+<div><label>乱数seed</label><input id="seed" type="number" value="42"></div>
+<div><label>負荷</label><select id="workload"><option value="all">全て(light/medium/heavy)</option><option value="light">light</option><option value="medium" selected>medium</option><option value="heavy">heavy</option></select></div>
+<div><label>反復回数（ウォームアップ除く）</label><input id="repeats" type="number" value="3" min="1"></div>
+<div><label>探索モード</label><select id="mode"><option value="normal">通常</option><option value="precise">精密(試行数増)</option></select></div>
+<div><label>P03 自動中断(秒,最大60)</label><input id="cancelSec" type="number" value="3" min="1" max="60"></div>
+<div><label>P05 基準の試合数/敵</label><input id="p5trials" type="number" value="64" min="8"></div>
+</div>
+<p>P01の試合数：<label style="display:inline"><input class="sz" type="checkbox" value="100" checked style="width:auto"> 100</label>
+<label style="display:inline"><input class="sz" type="checkbox" value="1000" checked style="width:auto"> 1000</label>
+<label style="display:inline"><input class="sz" type="checkbox" value="10000" checked style="width:auto"> 10000</label></p>
+<p class="small" id="info"></p></section>
+
+<section><h2>2. 実行</h2>
+<button class="run" data-case="UNIT">単体テスト</button><button class="run" data-case="P01">P01 戦闘速度</button><button class="run" data-case="P02">P02 探索</button><button class="run" data-case="P03">P03 安定性・中断</button><button class="run" data-case="P04">P04 再現性</button><button class="run" data-case="P05">P05 探索品質</button><button class="run" data-case="P06">P06 オフライン</button>
+<button class="run sub" data-case="ALL">全部実行</button><button id="cancel" class="sub" disabled>中断</button>
+<div class="bar"><div id="bar"></div></div><div id="plabel" class="small">待機中</div>
+<ul id="tests"></ul><pre id="log"></pre></section>
+
+<section><h2>3. 結果</h2><div class="scroll"><table><thead><tr><th>ケース</th><th>負荷</th><th>試合数</th><th>中央値ms</th><th>試合/s</th><th>中断ms</th><th>判定</th></tr></thead><tbody id="rows"></tbody></table></div>
+<button id="copy">結果をコピー</button><button id="share">JSONを共有</button><button id="dl" class="sub">完全版JSONを書き出す</button><button id="showSaved" class="sub">前回保存分を表示</button>
+<p id="shareMsg" class="small" aria-live="polite">コピー／共有は要約版（測定値・判定・エラー）。完全版は根拠台帳・既定ルール・詳細を含みます。</p>
+<label>JSON（直近にコピー／共有／書き出したもの）</label><textarea id="json" rows="8" readonly></textarea></section>
+</main>
+<script id="engine">/* 真戦 編成最適化エンジン bench-v0.1
+ * 合成データ(synthetic-v1)による性能検証用コア。実ゲームの式の再現を主張しない。
+ * 未確認の係数はすべて DEFAULT_RULES / LEDGER に集約し、差し替え可能。 */
+(function (G) {
+'use strict';
+const ENGINE_VERSION = 'bench-v0.1', FIXTURE_VERSION = 'synthetic-v1';
+const now = (typeof performance !== 'undefined' && performance.now) ? () => performance.now()
+  : () => Number(process.hrtime.bigint()) / 1e6;
+
+/* ---------- 乱数 ---------- */
+function hash32(a, b) {
+  let h = (a ^ 0x9e3779b9) >>> 0;
+  h = Math.imul(h ^ (b >>> 0), 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+function mulberry(seed) {
+  let s = seed >>> 0;
+  return function () {
+    s = (s + 0x6D2B79F5) >>> 0; let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ---------- 根拠台帳(v0.2) と暫定ルール ---------- */
+const SRC = {
+  compat: 'sanguo-zhi.com/entry/heishu-aisho-keisu-jissoku (2026/7/11, 22戦)',
+  floor: 'sanguo-zhi.com/entry/damage-01 (2026/7/5-7更新, 約990戦)',
+  modelA: 'note.com/nobunaga_shinsen/n/ned2ac663bf01 (2026/4/14 公開部分)',
+  injury: 'sanguo-zhi.com/entry/damage-02 (2026/7/7)',
+};
+const T3 = '第三者実測', AS = '設計上の仮定', UN = '未確認';
+function L(id, value, tier, source, cond, note) {
+  return { id, value, tier, region: '日本(記事の対象版・地域は未確認)', version: '未確認', source, surveyed: '2026-11-29', condition: cond, note: note || '' };
+}
+const LEDGER = [
+  L('compat.adv', 1.125, T3, SRC.compat, '中立比・バフなし', '公式値ではない。バフ併用/地域/版差は未確認'),
+  L('compat.dis', 0.875, T3, SRC.compat, '中立比・バフなし', '同上'),
+  L('compat.onStrat', false, UN, '-', '計略への兵種相性適用', '未確認のため既定は適用しない'),
+  L('modelA.kAttr', 1.37, T3, SRC.modelA, '簡易近似', '近似式。適用範囲未検証'),
+  L('modelA.kTroops', 0.037, T3, SRC.modelA, '簡易近似', ''),
+  L('modelA.c', 175, T3, SRC.modelA, '簡易近似', '最低保証ではない(v0.2)'),
+  L('modelB.floorN', 18.75, T3, SRC.floor, '兵1000・通常攻撃', '1点のみ。兵力依存は線形と仮定(AS)'),
+  L('modelB.floorT', 20.5, T3, SRC.floor, '兵1000・兵刃戦法(倍率前)', '1点のみ。線形と仮定(AS)'),
+  L('modelB.kTroops/kAttr', '0.037/1.37', AS, '-', 'モデルAの係数を構造確認用に流用', '未解明。要フィッティング'),
+  L('modelS1(計略).*', 'kInt1.2/kTroops0.03/c0', AS, '-', '計略専用モデルの置き場', '数値は合成の仮置き。三國志の係数を確定値にしない(v0.2)'),
+  L('rand.amp', 0.045, T3, SRC.floor, '約±4〜5%', '分布・加算/乗算は未確認。mul/add/none切替可'),
+  L('round.at', 'final', AS, '-', '丸め時点', '切替可'),
+  L('stack', 'add', AS, '-', '同種バフの合成方式', '効果ごとに異なる可能性。add/mul切替可'),
+  L('injury.instantDead', 0.104, T3, SRC.injury, '即時戦死率(負傷89.6%)', '別推定あり。条件依存'),
+  L('injury.woundDecay', 0, UN, '-', '負傷→戦死の経時変化', '変化の存在のみ報告。既定0'),
+  L('heal.kInt/kTroops', '1.02/0.10', T3, SRC.injury, '回復=率×(1.02×知略+兵力関数)', '兵力関数は低兵力帯のみ。参照兵力(自/対象)は未確認→発動者の現在兵力と仮定'),
+  L('turn.max', 8, AS, '-', '標準模擬戦', ''),
+  L('turn.order', 'speed降順・同値はスロット順', AS, '-', '行動順', '速度同値・割込は未確認'),
+  L('duration', 'exp=付与ターン+n-1', AS, '-', '持続ターンの数え方', '未確認'),
+  L('prebattle.order', '戦法枠(固有→追加1→追加2)×武将順', AS, '-', '開戦前効果の判定順', '付与時スナップショットで参照(v0.2黒田官兵衛例の構造)'),
+  L('objective.draw', 'troops', AS, '-', '探索スコア上の引分の価値(勝1/敗0/引分=残存兵力比。half=0.5も選択可)', 'ゲームの勝敗ルールではなく採点方針。v0.1の「引分の価値」を可変にした'),
+  L('win', '大将兵力0で終了/8T終了で引分', AS, '-', '勝敗', '例外・同時処理は未確認'),
+];
+const DEFAULT_RULES = {
+  maxTurns: 8, physModel: 'B', stratModel: 'S1',
+  compat: { adv: 1.125, dis: 0.875, onStrat: false },
+  rand: { mode: 'mul', amp: 0.045, abs: 8 },
+  round: { mode: 'floor', at: 'final' },
+  stack: 'add',
+  injury: { instantDead: 0.104, woundDecay: 0 },
+  heal: { kInt: 1.02, kTroops: 0.10 },
+  modelA: { kAttr: 1.37, kTroops: 0.037, c: 175 },
+  modelB: { floorN: 18.75, floorT: 20.5, floorRef: 1000, kTroops: 0.037, kAttr: 1.37 },
+  modelS1: { kInt: 1.2, kTroops: 0.03, c: 0 },
+  objective: { draw: 'troops' },
+};
+function mergeDeep(a, b) {
+  if (!b) return a;
+  const o = Array.isArray(a) ? a.slice() : Object.assign({}, a);
+  for (const k in b) o[k] = (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') ? mergeDeep(a[k], b[k]) : b[k];
+  return o;
+}
+function makeRules(over) { return mergeDeep(DEFAULT_RULES, over); }
+
+/* ---------- 定数 ---------- */
+const A_ATK = 0, A_DEF = 1, A_INT = 2, A_SPD = 3, A_DEALT = 4, A_TAKEN = 5, A_REGEN = 6, A_STUN = 7, A_DISARM = 8, A_SILENCE = 9, A_RATE = 10;
+const STATE = { stun: A_STUN, disarm: A_DISARM, silence: A_SILENCE };
+const K_PASSIVE = 0, K_ACTIVE = 1, K_PREP = 2, K_PURSUIT = 3;
+const NB = 10; // 1武将あたりのバフ枠
+
+/* ---------- 戦闘状態 ---------- */
+function newState() {
+  return {
+    troops: new Float64Array(6), wounded: new Float64Array(6), dead: new Float64Array(6),
+    dealt: new Float64Array(6), taken: new Float64Array(6), healed: new Float64Array(6), ew: new Float64Array(6),
+    t0: new Float64Array(6), base: new Float64Array(24), type: new Int8Array(6),
+    bAttr: new Int8Array(6 * NB), bKey: new Int32Array(6 * NB), bAmt: new Float64Array(6 * NB), bExp: new Int16Array(6 * NB),
+    prep: new Int8Array(18), cd: new Int8Array(18), ord: new Int8Array(6), tt: new Int8Array(6), tmp: new Int8Array(6),
+    events: 0, unsup: 0, viol: 0, winner: 2, turns: 0, cs: 0,
+  };
+}
+function effAttr(S, u, a, turn) {
+  let v = S.base[u * 4 + a];
+  for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === a && S.bExp[j] >= turn) v += S.bAmt[j];
+  return v;
+}
+function pct(S, R, u, a, turn) {
+  let s = 0, p = 1;
+  const mul = R.stack === 'mul';
+  for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === a && S.bExp[j] >= turn) { if (mul) p *= 1 + S.bAmt[j]; else s += S.bAmt[j]; }
+  return mul ? p - 1 : s;
+}
+function hasState(S, u, a, turn) {
+  for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === a && S.bExp[j] >= turn) return true;
+  return false;
+}
+function applyBuff(S, u, key, attr, amt, exp, turn) {
+  let slot = -1, free = -1, minK = -1, minE = 1e9;
+  for (let k = u * NB, e = k + NB; k < e; k++) {
+    if (S.bKey[k] === key && S.bAttr[k] === attr) { slot = k; break; }
+    if (S.bExp[k] < turn) { if (free < 0) free = k; } else if (S.bExp[k] < minE) { minE = S.bExp[k]; minK = k; }
+  }
+  if (slot < 0) slot = free >= 0 ? free : minK;
+  S.bKey[slot] = key; S.bAttr[slot] = attr; S.bAmt[slot] = amt; S.bExp[slot] = exp;
+}
+function rnd(R, x) { return R.round.mode === 'floor' ? Math.floor(x) : R.round.mode === 'round' ? Math.round(x) : x; }
+
+/* kind: 0=通常攻撃 1=兵刃戦法 2=計略 */
+function dmg(S, R, src, dst, kind, coef, rng, turn) {
+  const tr = S.troops[src];
+  let base;
+  if (kind === 2) {
+    const m = R.modelS1;
+    base = m.kInt * (effAttr(S, src, A_INT, turn) - effAttr(S, dst, A_INT, turn)) + m.kTroops * tr + m.c;
+  } else {
+    const diff = effAttr(S, src, A_ATK, turn) - effAttr(S, dst, A_DEF, turn);
+    if (R.physModel === 'A') { const m = R.modelA; base = m.kAttr * diff + m.kTroops * tr + m.c; }
+    else { const m = R.modelB; base = (kind === 0 ? m.floorN : m.floorT) * tr / m.floorRef + Math.max(0, m.kTroops * tr + m.kAttr * diff); }
+  }
+  if (base < 0) base = 0;
+  if (R.round.at === 'base+final') base = rnd(R, base);
+  let d = base * coef * (1 + pct(S, R, src, A_DEALT, turn)) * (1 + pct(S, R, dst, A_TAKEN, turn));
+  if (kind !== 2 || R.compat.onStrat) {
+    const ts = S.type[src], td = S.type[dst];
+    if (td === (ts + 1) % 4) d *= R.compat.adv; else if (ts === (td + 1) % 4) d *= R.compat.dis;
+  }
+  if (R.rand.mode === 'mul') d *= 1 + (rng() * 2 - 1) * R.rand.amp;
+  else if (R.rand.mode === 'add') d += (rng() * 2 - 1) * R.rand.abs;
+  if (R.round.at !== 'none') d = rnd(R, d);
+  return d < 0 ? 0 : d;
+}
+function applyDamage(S, R, src, dst, d) {
+  const L = d > S.troops[dst] ? S.troops[dst] : d;
+  S.troops[dst] -= L;
+  const dd = Math.round(L * R.injury.instantDead);
+  S.dead[dst] += dd; S.wounded[dst] += L - dd; S.ew[dst] += L - dd;
+  S.dealt[src] += L; S.taken[dst] += L;
+  return L;
+}
+function doHeal(S, t, amount) {
+  let h = Math.floor(amount); if (h > S.wounded[t]) h = S.wounded[t]; if (h < 0) h = 0;
+  S.wounded[t] -= h; S.troops[t] += h; S.healed[t] += h; return h;
+}
+function pickTargets(S, u, tg, rng) {
+  const side = u < 3 ? 0 : 3, foe = u < 3 ? 3 : 0;
+  let n = 0;
+  if (tg === 'self') { S.tt[0] = u; return 1; }
+  const lo = (tg[0] === 'a') ? side : foe;
+  for (let i = lo; i < lo + 3; i++) if (S.troops[i] > 0) S.tmp[n++] = i;
+  if (n === 0) return 0;
+  if (tg === 'e3' || tg === 'aAll') { for (let i = 0; i < n; i++) S.tt[i] = S.tmp[i]; return n; }
+  if (tg === 'e1' || tg === 'a1') { S.tt[0] = S.tmp[(rng() * n) | 0]; return 1; }
+  if (tg === 'e2') {
+    if (n <= 2) { for (let i = 0; i < n; i++) S.tt[i] = S.tmp[i]; return n; }
+    const x = (rng() * 3) | 0; let y = (rng() * 2) | 0; if (y >= x) y++;
+    S.tt[0] = S.tmp[x]; S.tt[1] = S.tmp[y]; return 2;
+  }
+  return 0;
+}
+function over(S) { return S.troops[0] <= 0 || S.troops[3] <= 0; }
+
+function fire(S, ctx, u, tac, turn, rng, log) {
+  const R = ctx.rules;
+  if (S.troops[u] <= 0) S.viol++;
+  for (let i = 0; i < tac.fx.length; i++) {
+    const e = tac.fx[i]; S.events++;
+    const key = tac.id * 4 + i + 1;
+    if (e.t === 'unsup') { S.unsup++; if (log) log.push([turn, u, tac.id, i, 'unsup', [], 0]); continue; }
+    const n = pickTargets(S, u, e.tg, rng);
+    for (let j = 0; j < n; j++) {
+      const t = S.tt[j]; let val = 0;
+      if (S.troops[t] <= 0 && e.t !== 'buff' && e.t !== 'state' && e.t !== 'rate' && e.t !== 'rest') continue;
+      switch (e.t) {
+        case 'phys': case 'strat':
+          val = applyDamage(S, R, u, t, dmg(S, R, u, t, e.t === 'phys' ? 1 : 2, e.c, rng, turn)); break;
+        case 'heal':
+          val = doHeal(S, t, e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + R.heal.kTroops * S.troops[u])); break;
+        case 'rest': { // 休養型: 付与時の値をスナップショット
+          val = Math.floor(e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + R.heal.kTroops * S.troops[u]));
+          applyBuff(S, t, key, A_REGEN, val, turn + e.turns - 1, turn); break; }
+        case 'buff':
+          val = e.ref != null ? e.f * effAttr(S, u, e.ref, turn) : e.v; // ref: 付与時スナップショット
+          applyBuff(S, t, key, e.a, val, e.turns >= 99 ? 99 : turn + e.turns - 1, turn); break;
+        case 'state': val = 1; applyBuff(S, t, key, STATE[e.s], 1, turn + e.turns - 1, turn); break;
+        case 'rate': val = e.v; applyBuff(S, t, key, A_RATE, e.v, turn + e.turns - 1, turn); break;
+      }
+      if (log) log.push([turn, u, tac.id, i, e.t, t, val]);
+    }
+  }
+}
+function tacRate(S, u, tac, turn) {
+  let r = tac.rate;
+  for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_RATE && S.bExp[j] >= turn) r += S.bAmt[j];
+  return r < 0 ? 0 : r > 1 ? 1 : r;
+}
+
+function prepare(fixture, teamA, teamB, rules) {
+  const ctx = { fixture, rules: rules || DEFAULT_RULES, units: [], s: newState() };
+  const S = ctx.s; let i = 0;
+  for (const team of [teamA, teamB]) for (const s of team.u) {
+    const g = fixture.generals[s.g];
+    ctx.units.push({ tacs: [fixture.tactics[g.innate], fixture.tactics[s.t[0]], fixture.tactics[s.t[1]]] });
+    S.t0[i] = g.troops; S.type[i] = g.type;
+    S.base[i * 4] = g.atk; S.base[i * 4 + 1] = g.def; S.base[i * 4 + 2] = g.int; S.base[i * 4 + 3] = g.spd; i++;
+  }
+  return ctx;
+}
+
+function runBattle(ctx, seed, log) {
+  const R = ctx.rules, S = ctx.s, U = ctx.units, rng = mulberry(seed);
+  for (let i = 0; i < 6; i++) { S.troops[i] = S.t0[i]; S.wounded[i] = 0; S.dead[i] = 0; S.dealt[i] = 0; S.taken[i] = 0; S.healed[i] = 0; S.ew[i] = 0; }
+  S.bExp.fill(-1); S.bAttr.fill(-1); S.bKey.fill(0); S.bAmt.fill(0); S.prep.fill(0); S.cd.fill(0);
+  S.events = 0; S.unsup = 0; S.viol = 0; S.winner = 2; S.turns = 0;
+  // 開戦前: 戦法枠(固有→追加1→追加2) × 武将順。付与時スナップショットで参照
+  for (let s = 0; s < 3; s++) for (let u = 0; u < 6; u++) {
+    const tac = U[u].tacs[s]; if (tac.kind === K_PASSIVE) fire(S, ctx, u, tac, 0, rng, log);
+  }
+  let t = 1;
+  for (; t <= R.maxTurns && !over(S); t++) {
+    S.turns = t;
+    // 行動順: 速度降順、同値はスロット順(仮定)
+    let n = 0;
+    for (let u = 0; u < 6; u++) if (S.troops[u] > 0) {
+      const sp = effAttr(S, u, A_SPD, t); let j = n++;
+      while (j > 0 && effAttr(S, S.ord[j - 1], A_SPD, t) < sp) { S.ord[j] = S.ord[j - 1]; j--; }
+      S.ord[j] = u;
+    }
+    for (let oi = 0; oi < n && !over(S); oi++) {
+      const u = S.ord[oi]; if (S.troops[u] <= 0) continue;
+      const tacs = U[u].tacs;
+      if (hasState(S, u, A_STUN, t)) { S.prep[u * 3] = S.prep[u * 3 + 1] = S.prep[u * 3 + 2] = 0; if (log) log.push([t, u, -1, -1, 'stunned', -1, 0]); continue; }
+      const silenced = hasState(S, u, A_SILENCE, t);
+      for (let s = 0; s < 3 && !over(S); s++) {
+        const tac = tacs[s], k = u * 3 + s;
+        if (tac.kind === K_PASSIVE || tac.kind === K_PURSUIT) continue;
+        if (S.prep[k] > 0) { if (--S.prep[k] === 0) { fire(S, ctx, u, tac, t, rng, log); S.cd[k] = tac.cd; } continue; }
+        if (S.cd[k] > 0) { S.cd[k]--; continue; }
+        if (silenced) continue;
+        if (rng() < tacRate(S, u, tac, t)) {
+          if (tac.kind === K_PREP) { S.prep[k] = tac.prep; if (log) log.push([t, u, tac.id, -1, 'prep', -1, tac.prep]); }
+          else { fire(S, ctx, u, tac, t, rng, log); S.cd[k] = tac.cd; }
+        }
+      }
+      if (over(S)) break;
+      if (!hasState(S, u, A_DISARM, t)) { // 通常攻撃
+        if (pickTargets(S, u, 'e1', rng) === 1) {
+          const tg = S.tt[0];
+          const L = applyDamage(S, R, u, tg, dmg(S, R, u, tg, 0, 1, rng, t));
+          if (log) log.push([t, u, -1, -1, 'atk', tg, L]);
+        }
+      }
+      for (let s = 0; s < 3 && !over(S); s++) { // 追撃
+        const tac = tacs[s], k = u * 3 + s;
+        if (tac.kind !== K_PURSUIT) continue;
+        if (S.cd[k] > 0) { S.cd[k]--; continue; }
+        if (silenced) continue;
+        if (rng() < tacRate(S, u, tac, t)) { fire(S, ctx, u, tac, t, rng, log); S.cd[k] = tac.cd; }
+      }
+    }
+    // ターン終了: 休養型回復・負傷の経時変化
+    for (let u = 0; u < 6; u++) {
+      if (S.troops[u] <= 0) continue;
+      for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_REGEN && S.bExp[j] >= t) {
+        const h = doHeal(S, u, S.bAmt[j]); if (log && h) log.push([t, u, -1, -1, 'regen', u, h]);
+      }
+      if (R.injury.woundDecay > 0) { const d = Math.floor(S.wounded[u] * R.injury.woundDecay); S.wounded[u] -= d; S.dead[u] += d; }
+    }
+  }
+  const a = S.troops[0] <= 0, b = S.troops[3] <= 0;
+  S.winner = (a && b) ? 2 : a ? 1 : b ? 0 : 2;
+  let h = S.winner * 31 + S.turns;
+  for (let i = 0; i < 6; i++) { h = hash32(h, S.troops[i] | 0); h = hash32(h, S.wounded[i] | 0); h = hash32(h, S.dead[i] | 0); }
+  S.cs = hash32(h, S.events);
+  return S.winner;
+}
+
+/* ---------- 試行集計 ---------- */
+function newAcc() { return { n: 0, w: [0, 0, 0], cs: 0, ev: 0, unsup: 0, fracA: 0, val: 0 }; }
+function mergeAcc(a, b) {
+  a.n += b.n; for (let i = 0; i < 3; i++) a.w[i] += b.w[i];
+  a.cs = (a.cs + b.cs) >>> 0; a.ev += b.ev; a.unsup += b.unsup; a.fracA += b.fracA; a.val += b.val; return a;
+}
+function addTrial(acc, S, R) {
+  acc.n++; acc.w[S.winner]++; acc.cs = (acc.cs + S.cs) >>> 0; acc.ev += S.events; acc.unsup += S.unsup;
+  const ta = S.troops[0] + S.troops[1] + S.troops[2], tb = S.troops[3] + S.troops[4] + S.troops[5];
+  acc.fracA += ta / (S.t0[0] + S.t0[1] + S.t0[2]);
+  // 目的関数上の1試行の価値: 勝1/敗0/引分は設定(half=0.5, troops=残存兵力比)。ゲーム内ルールではなく採点方針
+  acc.val += S.winner === 0 ? 1 : S.winner === 1 ? 0 : (R && R.objective && R.objective.draw === 'half' ? 0.5 : (ta + tb > 0 ? ta / (ta + tb) : 0.5));
+}
+function mkCtl(o) {
+  return Object.assign({ sliceMs: 30, yield: null, cancelled: () => false, onProgress: null, last: now() }, o || {});
+}
+// ctl.check(): 時間予算を超えたらyieldして中断判定。true=中断
+async function ctlStep(ctl) {
+  if (!ctl) return false;
+  const t = now();
+  if (t - ctl.last < ctl.sliceMs) return false;
+  if (ctl.yield) await ctl.yield();
+  ctl.last = now();
+  return ctl.cancelled();
+}
+function runTrials(ctx, seed, from, to, acc) {
+  for (let i = from; i < to; i++) { runBattle(ctx, hash32(seed, i), null); addTrial(acc, ctx.s, ctx.rules); }
+  return acc;
+}
+async function runTrialsAsync(ctx, seed, from, to, acc, ctl) {
+  for (let i = from; i < to; i++) {
+    runBattle(ctx, hash32(seed, i), null); addTrial(acc, ctx.s, ctx.rules);
+    if ((i & 15) === 15) {
+      if (await ctlStep(ctl)) return { acc, cancelled: true };
+      if (ctl && ctl.onProgress) ctl.onProgress(acc.n);
+    }
+  }
+  return { acc, cancelled: false };
+}
+
+/* ---------- 合成フィクスチャ ---------- */
+const WL = { light: 1, medium: 2, heavy: 3 };
+const TGT_N = { e1: 1, e2: 2, e3: 3, self: 1, a1: 1, aAll: 3 };
+function makeFixture(workload) {
+  const W = WL[workload]; if (!W) throw new Error('workload: ' + workload);
+  const rg = mulberry(20261129), rt = mulberry(hash32(20261130, W));
+  const ri = (lo, hi, r) => lo + Math.floor(r() * (hi - lo + 1));
+  const generals = [];
+  for (let i = 0; i < 30; i++) generals.push({ id: i, name: 'G' + (i < 10 ? '0' : '') + i, type: Math.floor(rg() * 4),
+    atk: ri(55, 100, rg), def: ri(55, 100, rg), int: ri(40, 100, rg), spd: ri(30, 90, rg), troops: ri(6000, 10000, rg), cost: 2 + Math.floor(rg() * 3), innate: i });
+  const tactics = [];
+  const pickW = (arr) => { let x = rt(), s = 0; for (const [v, w] of arr) { s += w; if (x < s) return v; } return arr[arr.length - 1][0]; };
+  for (let id = 0; id < 60; id++) {
+    const x = rt(); const kind = x < 0.3 ? K_PASSIVE : x < 0.7 ? K_ACTIVE : x < 0.9 ? K_PREP : K_PURSUIT;
+    const tac = { id, kind, rate: 1, prep: 0, cd: 0, allowed: 15, fx: [], val: 0 };
+    if (kind === K_ACTIVE) tac.rate = 0.3 + 0.2 * rt();
+    if (kind === K_PREP) { tac.rate = 0.5 + 0.3 * rt(); tac.prep = 1; }
+    if (kind === K_PURSUIT) tac.rate = 0.2 + 0.2 * rt();
+    if (kind !== K_PASSIVE) tac.cd = rt() < 0.3 ? 1 : 0;
+    if (id >= 30) { let m = 0; while (((m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1)) < 2) m = 1 + Math.floor(rt() * 15); tac.allowed = m; }
+    const nfx = 1 + Math.floor(rt() * W);
+    for (let k = 0; k < nfx; k++) {
+      let e;
+      if (kind === K_PASSIVE) {
+        const y = rt();
+        if (y < 0.3) e = { t: 'buff', tg: 'aAll', a: 0, ref: 0, f: 0.1, turns: 99 };
+        else if (y < 0.55) e = { t: 'buff', tg: pickW([['aAll', .5], ['self', .3], ['a1', .2]]), a: ri(0, 3, rt), v: ri(6, 18, rt), turns: 99 };
+        else if (y < 0.75) e = { t: 'buff', tg: 'aAll', a: A_DEALT, v: 0.05 + 0.1 * rt(), turns: 99 };
+        else if (y < 0.9) e = { t: 'buff', tg: 'e3', a: ri(0, 1, rt), v: -ri(5, 14, rt), turns: 99 };
+        else e = { t: 'rate', tg: 'aAll', v: 0.04, turns: 99 };
+      } else {
+        const ty = pickW([['phys', .4], ['strat', .25], ['heal', .1], ['rest', .07], ['buff', .08], ['state', .06], ['rate', .04]]);
+        if (ty === 'phys' || ty === 'strat') {
+          const tg = pickW([['e1', .5], ['e2', .3], ['e3', .2]]);
+          const c = tg === 'e1' ? 1.2 + .8 * rt() : tg === 'e2' ? .9 + .6 * rt() : .6 + .4 * rt();
+          e = { t: ty, tg, c: +c.toFixed(3) };
+        } else if (ty === 'heal') e = { t: 'heal', tg: pickW([['a1', .6], ['aAll', .4]]), c: +(.4 + .5 * rt()).toFixed(3) };
+        else if (ty === 'rest') e = { t: 'rest', tg: pickW([['a1', .5], ['aAll', .5]]), c: +(.2 + .3 * rt()).toFixed(3), turns: 2 + Math.floor(rt() * 2) };
+        else if (ty === 'buff') e = rt() < .5 ? { t: 'buff', tg: 'aAll', a: ri(0, 3, rt), v: ri(8, 20, rt), turns: 2 + Math.floor(rt() * 2) }
+          : { t: 'buff', tg: 'e3', a: ri(0, 1, rt), v: -ri(8, 18, rt), turns: 2 };
+        else if (ty === 'state') e = { t: 'state', tg: pickW([['e1', .6], ['e2', .4]]), s: pickW([['stun', .4], ['disarm', .35], ['silence', .25]]), turns: 1 + Math.floor(rt() * 2) };
+        else e = { t: 'rate', tg: 'aAll', v: 0.08, turns: 2 };
+      }
+      tac.fx.push(e);
+    }
+    let v = 0;
+    for (const e of tac.fx) {
+      const w = (e.t === 'phys' || e.t === 'strat') ? e.c * TGT_N[e.tg] : e.t === 'heal' ? 0.5 * e.c * TGT_N[e.tg] : e.t === 'rest' ? 0.4 * e.c * e.turns * TGT_N[e.tg]
+        : e.t === 'state' ? 0.8 * TGT_N[e.tg] : e.t === 'rate' ? 0.3 : 0.4;
+      v += w;
+    }
+    tac.val = v * (kind === K_PASSIVE ? 1 : tac.rate * (kind === K_PREP ? 0.9 : 1));
+    tactics.push(tac);
+  }
+  const fx = { version: FIXTURE_VERSION, workload, generals, tactics, enemies: [], costLimit: 9 };
+  fx.enemies = genCandidates(fx, 3, 999, { costLimit: 9 });
+  return fx;
+}
+
+/* ---------- 合法性・候補生成 ---------- */
+function isLegal(fx, team, cons) {
+  cons = cons || {};
+  if (!team || team.u.length !== 3) return '3名でない';
+  const gs = new Set(), ts = new Set(); let cost = 0;
+  for (const s of team.u) {
+    if (gs.has(s.g)) return '武将重複'; gs.add(s.g);
+    const g = fx.generals[s.g]; if (!g) return '未所持/不明な武将';
+    if (cons.banned && cons.banned.includes(s.g)) return '禁止枠';
+    cost += g.cost;
+    if (ts.has(g.innate)) return '戦法重複'; ts.add(g.innate);
+    if (s.t[0] === s.t[1]) return '追加戦法重複';
+    for (const tid of s.t) {
+      const t = fx.tactics[tid];
+      if (!t || tid < 30) return '追加戦法として不正';
+      if (ts.has(tid)) return '戦法重複(部隊内)'; ts.add(tid);
+      if (!(t.allowed & (1 << g.type))) return '兵種適性外';
+      if (cons.ownedTactics && !cons.ownedTactics.includes(tid)) return '所持外戦法';
+    }
+  }
+  if (cost > (cons.costLimit != null ? cons.costLimit : fx.costLimit)) return 'コスト超過';
+  if (cons.locked) for (const l of cons.locked) if (!gs.has(l)) return '固定枠未使用';
+  return null;
+}
+function teamKey(team) { return team.u.map(s => s.g + ':' + s.t[0] + ',' + s.t[1]).join('|'); }
+function canon(u) { // 副将順と追加戦法順を正規化(合成データの仮定。実ゲームでは順序が意味を持つ可能性: 未解決)
+  const t = u.map(s => ({ g: s.g, t: s.t.slice().sort((a, b) => a - b) }));
+  const dep = t.slice(1).sort((a, b) => a.g - b.g); return { u: [t[0], dep[0], dep[1]] };
+}
+function genCandidates(fx, n, seed, cons, pools) {
+  const rng = mulberry(hash32(seed, 77));
+  const gp = (pools && pools.gen) || fx.generals.map(g => g.id), tp = (pools && pools.tac) || Array.from({ length: 30 }, (_, i) => 30 + i);
+  const out = [], seen = new Set(); let tries = 0, max = Math.max(n * 40, 3000);
+  while (out.length < n && tries++ < max) {
+    const g3 = ((cons && cons.locked) || []).slice(0, 3); while (g3.length < 3) { const g = gp[(rng() * gp.length) | 0]; if (!g3.includes(g)) g3.push(g); }
+    const t6 = []; while (t6.length < 6) { const t = tp[(rng() * tp.length) | 0]; if (!t6.includes(t)) t6.push(t); }
+    const team = canon([0, 1, 2].map(i => ({ g: g3[i], t: [t6[2 * i], t6[2 * i + 1]] })));
+    if (isLegal(fx, team, cons)) continue;
+    const k = teamKey(team); if (seen.has(k)) continue; seen.add(k); out.push(team);
+  }
+  return out;
+}
+function enumerateCandidates(fx, genIds, tacIds, cons) {
+  const out = [];
+  const pairs = (arr) => { const r = []; for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) r.push([arr[i], arr[j]]); return r; };
+  for (const cap of genIds) {
+    const rest = genIds.filter(g => g !== cap);
+    for (const [d1, d2] of pairs(rest)) {
+      const gl = [cap, d1, d2];
+      for (const p0 of pairs(tacIds)) {
+        const r1 = tacIds.filter(x => !p0.includes(x));
+        for (const p1 of pairs(r1)) {
+          const r2 = r1.filter(x => !p1.includes(x));
+          for (const p2 of pairs(r2)) {
+            const team = canon([{ g: gl[0], t: p0 }, { g: gl[1], t: p1 }, { g: gl[2], t: p2 }]);
+            if (!isLegal(fx, team, cons)) out.push(team);
+          }
+        }
+      }
+    }
+  }
+  const seen = new Set(); return out.filter(t => { const k = teamKey(t); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+function lightScore(fx, team) {
+  let s = 0;
+  for (const u of team.u) {
+    const g = fx.generals[u.g];
+    s += 0.01 * (g.atk + g.def + g.int + g.spd * 0.5) + 0.0002 * g.troops;
+    s += fx.tactics[g.innate].val + fx.tactics[u.t[0]].val + fx.tactics[u.t[1]].val;
+  }
+  const kinds = new Set(); // 役割の多様性
+  for (const u of team.u) for (const tid of [fx.generals[u.g].innate, u.t[0], u.t[1]]) for (const e of fx.tactics[tid].fx) kinds.add(e.t);
+  return s + 0.4 * kinds.size;
+}
+
+/* ---------- 評価・探索パイプライン ---------- */
+function ci95(scorePct, n) { const p = scorePct / 100; return 1.96 * Math.sqrt(Math.max(p * (1 - p), 1e-9) / n) * 100; }
+async function evalBlock(fx, rules, cands, enemies, trials, seedBase, ctl, out) {
+  out = out || [];
+  for (let ci = 0; ci < cands.length; ci++) {
+    const per = [], tot = newAcc();
+    for (let ei = 0; ei < enemies.length; ei++) {
+      const ctx = prepare(fx, cands[ci], enemies[ei], rules), acc = newAcc(), sb = hash32(seedBase, ei);
+      const r = await runTrialsAsync(ctx, sb, 0, trials, acc, null);
+      per.push(100 * acc.val / acc.n); mergeAcc(tot, acc);
+      if (await ctlStep(ctl)) return out;
+    }
+    out[ci] = { n: tot.n, w: tot.w.slice(), score: 100 * tot.val / tot.n, per, worst: Math.min(...per), fracA: tot.fracA / tot.n, ev: tot.ev };
+    if (ctl && ctl.onProgress) ctl.onProgress(ci + 1);
+  }
+  return out;
+}
+// 逐次淘汰パイプライン。evalFn(cands,enemies,trials,seedBase)->Promise<result[]>
+async function searchPipeline(o) {
+  const st = [], T = () => now();
+  const P = Object.assign({ nGen: 1500, keep: 100, explore: 0.2, s1Trials: 16, s2Top: 10, s2Trials: 128, seed: 42, cons: {}, pools: null }, o.params);
+  const fx = o.fixture, enemies = o.enemies || fx.enemies;
+  let t = T();
+  const all = genCandidates(fx, P.nGen, P.seed, P.cons, P.pools);
+  st.push({ name: '候補生成', ms: T() - t, n: all.length }); t = T();
+  const sc = all.map((c, i) => ({ c, i, s: lightScore(fx, c) })).sort((a, b) => b.s - a.s || a.i - b.i);
+  const nEx = Math.round(P.keep * P.explore), nTop = P.keep - nEx;
+  const chosen = sc.slice(0, nTop), rest = sc.slice(nTop), rr = mulberry(hash32(P.seed, 5));
+  for (let i = 0; i < nEx && rest.length; i++) chosen.push(rest.splice((rr() * rest.length) | 0, 1)[0]);
+  st.push({ name: '簡易採点・枠選抜', ms: T() - t, n: chosen.length }); t = T();
+  if (o.onStage) o.onStage('stage1');
+  const c1 = chosen.map(x => x.c);
+  const r1 = await o.evalFn(c1, enemies, P.s1Trials, hash32(P.seed, 1));
+  const done1 = r1.every(x => x) ;
+  st.push({ name: '段階1(少数試行)', ms: T() - t, n: c1.length, battles: c1.length * enemies.length * P.s1Trials }); t = T();
+  const ord = c1.map((c, i) => ({ c, r: r1[i], i })).filter(x => x.r).sort((a, b) => b.r.score - a.r.score || b.r.worst - a.r.worst || a.i - b.i);
+  const top = ord.slice(0, P.s2Top);
+  if (o.onStage) o.onStage('stage2');
+  let r2 = [];
+  if (done1 && !(o.cancelled && o.cancelled())) r2 = await o.evalFn(top.map(x => x.c), enemies, P.s2Trials, hash32(P.seed, 2));
+  st.push({ name: '段階2(精査)', ms: T() - t, n: top.length, battles: top.length * enemies.length * P.s2Trials });
+  const final = top.map((x, i) => r2[i] ? { team: x.c, score: r2[i].score, worst: r2[i].worst, per: r2[i].per, n: r2[i].n, ci: ci95(r2[i].score, r2[i].n), s1: x.r.score, fracA: r2[i].fracA } : { team: x.c, score: x.r.score, worst: x.r.worst, per: x.r.per, n: x.r.n, ci: ci95(x.r.score, x.r.n), s1: x.r.score, provisional: true });
+  final.sort((a, b) => b.score - a.score);
+  const battles = st.reduce((s, x) => s + (x.battles || 0), 0);
+  return { top: final, stages: st, counts: { generated: all.length, stage1: c1.length, stage2: top.length, battles }, evaluated: c1, stage1: ord };
+}
+// 同期評価(Node/テスト用)
+function syncEvalFn(fx, rules) { return (c, e, n, sb) => evalBlock(fx, rules, c, e, n, sb, null, []); }
+
+/* ---------- 公開 ---------- */
+const E = { ENGINE_VERSION, FIXTURE_VERSION, LEDGER, DEFAULT_RULES, makeRules, hash32, mulberry, now, makeFixture, prepare, runBattle, runTrials, runTrialsAsync,
+  newAcc, mergeAcc, mkCtl, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
+  _i: { dmg, effAttr, applyBuff, hasState, pct, A_ATK, A_DEF, A_INT, A_SPD, A_DEALT, A_TAKEN, A_REGEN, A_STUN, K_PASSIVE, K_ACTIVE, K_PREP, K_PURSUIT } };
+G.ShinsenEngine = E;
+if (typeof module !== 'undefined' && module.exports) module.exports = E;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script id="tests-src">/* 単体テスト(合成データ)。Node/ブラウザ共通。 */
+(function (G) {
+'use strict';
+const E = G.ShinsenEngine || require('./engine.js');
+const I = E._i;
+
+// 検証用に手作りする最小フィクスチャ。tacs: 戦法配列(id=配列index)
+function mini(tacs, gens) {
+  const g = [];
+  for (let i = 0; i < 6; i++) g.push(Object.assign({ id: i, type: 0, atk: 80, def: 70, int: 70, spd: 60 - i, troops: 5000, cost: 3, innate: 0 }, gens && gens[i]));
+  const tactics = [{ id: 0, kind: 0, rate: 1, prep: 0, cd: 0, allowed: 15, fx: [], val: 0 }];
+  for (const t of tacs) tactics.push(Object.assign({ prep: 0, cd: 0, allowed: 15, val: 0 }, t, { id: tactics.length }));
+  return { generals: g, tactics, enemies: [], costLimit: 99 };
+}
+const TA = { u: [{ g: 0, t: [0, 0] }, { g: 1, t: [0, 0] }, { g: 2, t: [0, 0] }] };
+const TB = { u: [{ g: 3, t: [0, 0] }, { g: 4, t: [0, 0] }, { g: 5, t: [0, 0] }] };
+const quiet = () => E.makeRules({ rand: { mode: 'none' }, round: { at: 'none' } });
+
+const tests = [];
+const T = (name, fn) => tests.push({ name, fn });
+
+T('固定seedで同一ログ(別seedは別ログ)', () => {
+  const fx = E.makeFixture('medium'), c = E.prepare(fx, fx.enemies[0], fx.enemies[1], E.makeRules());
+  const l1 = [], l2 = [], l3 = [];
+  E.runBattle(c, 123, l1); E.runBattle(c, 123, l2); E.runBattle(c, 124, l3);
+  if (JSON.stringify(l1) !== JSON.stringify(l2)) throw new Error('同seedでログ不一致');
+  if (JSON.stringify(l1) === JSON.stringify(l3)) throw new Error('別seedでログ同一');
+  return `ログ${l1.length}件`;
+});
+T('発動率0%は不発・100%は毎ターン発動', () => {
+  let bad = 0, fires1 = 0;
+  for (const rate of [0, 1]) {
+    const fx = mini([{ kind: 1, rate, fx: [{ t: 'buff', tg: 'self', a: 0, v: 1, turns: 1 }] }], [{ innate: 1 }, , , { innate: 0 }]);
+    const c = E.prepare(fx, TA, TB, E.makeRules());
+    for (let s = 0; s < 30; s++) {
+      const log = []; E.runBattle(c, s, log);
+      const f = log.filter(x => x[2] === 1 && x[4] === 'buff').length;
+      if (rate === 0 && f > 0) bad++;
+      if (rate === 1) { fires1 += f; if (f === 0) bad++; }
+    }
+  }
+  if (bad) throw new Error('不一致' + bad);
+  return `rate1の発動計${fires1}`;
+});
+T('準備終了が戦闘終了後なら不発', () => {
+  const fx = mini([{ kind: 2, rate: 1, prep: 2, fx: [{ t: 'buff', tg: 'self', a: 0, v: 1, turns: 1 }] }], [{ innate: 1 }]);
+  const c = E.prepare(fx, TA, TB, E.makeRules({ maxTurns: 2 })); const log = []; E.runBattle(c, 1, log);
+  const prep = log.filter(x => x[4] === 'prep').length, f = log.filter(x => x[4] === 'buff').length;
+  if (!prep || f) throw new Error(`prep${prep} fire${f}`);
+  return `準備開始${prep}・発動0`;
+});
+T('準備→次ターン発動/行動不能で準備中断', () => {
+  // u0(最速)が全員スタン→敵の準備は中断され不発
+  const fx = mini([{ kind: 1, rate: 1, fx: [{ t: 'state', tg: 'e3', s: 'stun', turns: 3 }] },
+    { kind: 2, rate: 1, prep: 1, fx: [{ t: 'buff', tg: 'self', a: 0, v: 1, turns: 1 }] }],
+  [{ innate: 1, spd: 99 }, , , { innate: 2 }, { innate: 2 }, { innate: 2 }]);
+  const c = E.prepare(fx, TA, TB, E.makeRules({ maxTurns: 3 })); const log = []; E.runBattle(c, 5, log);
+  const enemyActs = log.filter(x => x[1] >= 3 && (x[4] === 'atk' || x[4] === 'prep' || x[4] === 'buff')).length;
+  const stunned = log.filter(x => x[4] === 'stunned').length;
+  if (enemyActs || !stunned) throw new Error(`敵行動${enemyActs} stunned${stunned}`);
+  return `行動不能ログ${stunned}件・敵の行動0`;
+});
+T('兵力0は行動しない/保存則/回復は負傷兵以下', () => {
+  const fx = E.makeFixture('heavy'); let viol = 0, cons = 0, heal = 0;
+  const c = E.prepare(fx, fx.enemies[0], fx.enemies[1], E.makeRules()), S = c.s;
+  for (let s = 0; s < 400; s++) {
+    E.runBattle(c, s, null); viol += S.viol;
+    for (let u = 0; u < 6; u++) {
+      if (S.troops[u] < 0) cons++;
+      if (Math.abs(S.troops[u] + S.wounded[u] + S.dead[u] - S.t0[u]) > 1e-6) cons++;     // 兵数保存
+      if (Math.abs((S.taken[u] - S.healed[u]) - (S.t0[u] - S.troops[u])) > 1e-6) cons++; // 被ダメ-回復=減少
+      if (S.healed[u] > S.ew[u] + 1e-6) heal++;                                          // 回復<=発生した負傷
+    }
+  }
+  if (viol || cons || heal) throw new Error(`viol${viol} cons${cons} heal${heal}`);
+  return '400戦で違反0';
+});
+T('回復は負傷兵0なら0', () => {
+  const fx = mini([{ kind: 1, rate: 1, fx: [{ t: 'heal', tg: 'self', c: 99 }] }], [{ innate: 1, spd: 99 }]);
+  const c = E.prepare(fx, TA, TB, E.makeRules()); const log = []; E.runBattle(c, 3, log);
+  const first = log.find(x => x[4] === 'heal');
+  if (!first || first[6] !== 0) throw new Error('初回回復=' + (first && first[6]));
+  return '初回回復量0';
+});
+T('付与時スナップショットと開戦前の順序', () => {
+  const snap = { kind: 0, rate: 1, fx: [{ t: 'buff', tg: 'self', a: 0, ref: 0, f: 0.5, turns: 99 }] };
+  const plus = { kind: 0, rate: 1, fx: [{ t: 'buff', tg: 'aAll', a: 0, v: 100, turns: 99 }] };
+  const run = (g0, g1, holder) => { // u0, u1 の固有戦法。snap保持者の付与値を返す
+    const fx = mini([snap, plus], [{ innate: g0 }, { innate: g1 }]);
+    const c = E.prepare(fx, TA, TB, E.makeRules({ maxTurns: 0 })); E.runBattle(c, 1, null);
+    for (let j = holder * 10; j < holder * 10 + 10; j++) if (c.s.bAttr[j] === 0 && c.s.bKey[j] === 1 * 4 + 0 + 1) return c.s.bAmt[j];
+    return null;
+  };
+  const a = run(1, 2, 0), b = run(2, 1, 1); // a: 先にsnap(u0)→後で+100(u1)
+  if (a !== 40) throw new Error('先判定の参照値=' + a + '(期待40)');
+  if (b !== 90) throw new Error('後判定の参照値=' + b + '(期待90)');
+  return `先=${a} 後=${b}`;
+});
+T('持続ターン(付与ターン+n-1まで有効)', () => {
+  const fx = mini([{ kind: 1, rate: 1, cd: 99, fx: [{ t: 'buff', tg: 'self', a: 0, v: 50, turns: 2 }] }], [{ innate: 1 }]);
+  const c = E.prepare(fx, TA, TB, E.makeRules({ maxTurns: 1 })); E.runBattle(c, 1, null);
+  const e = (t) => I.effAttr(c.s, 0, 0, t);
+  if (e(1) !== 130 || e(2) !== 130 || e(3) !== 80) throw new Error([e(1), e(2), e(3)].join());
+  return 't1,t2有効/t3失効';
+});
+T('休養型回復は付与時の値を保持', () => {
+  const fx = mini([{ kind: 1, rate: 1, fx: [{ t: 'rest', tg: 'self', c: 0.5, turns: 3 }] }], [{ innate: 1, spd: 99 }]);
+  const c = E.prepare(fx, TA, TB, E.makeRules({ maxTurns: 1 })); E.runBattle(c, 1, null);
+  const want = Math.floor(0.5 * (1.02 * 70 + 0.1 * 5000));
+  let got = null; for (let j = 0; j < 10; j++) if (c.s.bAttr[j] === I.A_REGEN) got = c.s.bAmt[j];
+  if (got !== want) throw new Error(got + ' vs ' + want);
+  return `snapshot=${got}`;
+});
+T('兵種相性 1.125/0.875(乱数・丸めなし)', () => {
+  const rules = quiet();
+  const fx = mini([], [{ type: 0 }, , , { type: 1 }]); // 足軽→騎兵
+  const c = E.prepare(fx, TA, TB, rules); c.s.troops.set(c.s.t0);
+  const rng = () => 0.5;
+  const fxN = mini([], [{ type: 0 }, , , { type: 0 }]), cN = E.prepare(fxN, TA, TB, rules); cN.s.troops.set(cN.s.t0);
+  const neutral = I.dmg(cN.s, rules, 0, 3, 0, 1, rng, 1), adv = I.dmg(c.s, rules, 0, 3, 0, 1, rng, 1), dis = I.dmg(c.s, rules, 3, 0, 0, 1, rng, 1);
+  if (Math.abs(adv / neutral - 1.125) > 1e-9 || Math.abs(dis / neutral - 0.875) > 1e-9) throw new Error([neutral, adv, dis].join());
+  return `中立${neutral.toFixed(1)} 有利${adv.toFixed(1)} 不利${dis.toFixed(1)}`;
+});
+T('モデルA/Bの式(手計算一致)', () => {
+  const fx = mini([], [{ atk: 100, troops: 1000 }, , , { def: 60, troops: 1000 }]);
+  const mk = (pm) => { const r = E.makeRules({ rand: { mode: 'none' }, round: { at: 'none' }, physModel: pm }); const c = E.prepare(fx, TA, TB, r); c.s.troops.set(c.s.t0); return I.dmg(c.s, r, 0, 3, 0, 1, () => .5, 1); };
+  const A = mk('A'), B = mk('B');
+  if (Math.abs(A - (1.37 * 40 + 0.037 * 1000 + 175)) > 1e-9) throw new Error('A=' + A);
+  if (Math.abs(B - (18.75 + 0.037 * 1000 + 1.37 * 40)) > 1e-9) throw new Error('B=' + B);
+  return `A=${A.toFixed(2)} B=${B.toFixed(2)}`;
+});
+T('集計モードと詳細ログモードの結果一致', () => {
+  const fx = E.makeFixture('heavy'), c = E.prepare(fx, fx.enemies[1], fx.enemies[2], E.makeRules());
+  for (let s = 0; s < 60; s++) {
+    E.runBattle(c, s, null); const a = [c.s.winner, c.s.cs, c.s.events];
+    E.runBattle(c, s, []); const b = [c.s.winner, c.s.cs, c.s.events];
+    if (a.join() !== b.join()) throw new Error('seed' + s);
+  }
+  return '60戦一致';
+});
+T('Worker数(試行分割)に依らず集計一致', () => {
+  const fx = E.makeFixture('medium'), c = E.prepare(fx, fx.enemies[0], fx.enemies[2], E.makeRules());
+  const whole = E.runTrials(c, 42, 0, 1000, E.newAcc());
+  for (const parts of [2, 3, 4]) {
+    const m = E.newAcc(); let from = 0;
+    for (let p = 0; p < parts; p++) { const to = p === parts - 1 ? 1000 : from + Math.floor(1000 / parts); E.mergeAcc(m, E.runTrials(E.prepare(fx, fx.enemies[0], fx.enemies[2], E.makeRules()), 42, from, to, E.newAcc())); from = to; }
+    if (m.cs !== whole.cs || m.w.join() !== whole.w.join() || m.ev !== whole.ev) throw new Error(parts + '分割で不一致');
+  }
+  return `勝/敗/分=${whole.w.join('/')} checksum=${whole.cs}`;
+});
+T('未実装効果は「非対応」として集計に出る', () => {
+  const fx = mini([{ kind: 1, rate: 1, fx: [{ t: 'unsup', tg: 'self' }] }], [{ innate: 1 }]);
+  const acc = E.runTrials(E.prepare(fx, TA, TB, E.makeRules()), 1, 0, 10, E.newAcc());
+  if (!(acc.unsup > 0)) throw new Error('unsup=' + acc.unsup);
+  return `非対応発動${acc.unsup}回`;
+});
+T('非合法編成は候補に混入しない', () => {
+  const fx = E.makeFixture('light'); const cons = { costLimit: 9, banned: [5], locked: [1] };
+  const legalOne = E.genCandidates(fx, 1, 1, { costLimit: 9 })[0];
+  const cases = [
+    ['武将重複', { u: [{ g: 0, t: [30, 31] }, { g: 0, t: [32, 33] }, { g: 1, t: [34, 35] }] }],
+    ['コスト超過', { u: [{ g: 0, t: [30, 31] }, { g: 1, t: [32, 33] }, { g: 2, t: [34, 35] }] }, { costLimit: 1 }],
+    ['禁止枠', Object.assign({}, legalOne, { u: [{ g: 5, t: legalOne.u[0].t }, legalOne.u[1], legalOne.u[2]] }), { banned: [5], costLimit: 99 }],
+    ['固定枠未使用', legalOne, { locked: [29], costLimit: 99 }],
+    ['戦法重複(部隊内)', { u: [{ g: 0, t: [30, 31] }, { g: 1, t: [30, 33] }, { g: 2, t: [34, 35] }] }, { costLimit: 99 }],
+    ['追加戦法として不正', { u: [{ g: 0, t: [3, 31] }, { g: 1, t: [32, 33] }, { g: 2, t: [34, 35] }] }, { costLimit: 99 }],
+    ['所持外戦法', legalOne, { ownedTactics: [30], costLimit: 99 }],
+  ];
+  for (const [name, team, c] of cases) if (!E.isLegal(fx, team, c || {})) throw new Error('通過した: ' + name);
+  const bad = E.genCandidates(fx, 800, 3, cons).filter(t => E.isLegal(fx, t, cons)).length;
+  if (bad) throw new Error('生成物に非合法' + bad);
+  // 兵種適性外
+  const fx2 = E.makeFixture('light'); let tid = -1; for (let i = 30; i < 60; i++) if (fx2.tactics[i].allowed !== 15) { tid = i; break; }
+  const g = fx2.generals.find(x => !(fx2.tactics[tid].allowed & (1 << x.type)));
+  if (g) { const r = E.isLegal(fx2, { u: [{ g: g.id, t: [tid, tid === 59 ? 58 : tid + 1] }, { g: (g.id + 1) % 30, t: [31 === tid ? 40 : 31, 41] }, { g: (g.id + 2) % 30, t: [42, 43] }] }, { costLimit: 99 }); if (!r) throw new Error('適性外が通過'); }
+  return '7+1ケース拒否・生成800件すべて合法';
+});
+T('探索パイプラインが完走し件数が仕様通り', async () => {
+  const fx = E.makeFixture('light');
+  const r = await E.searchPipeline({ fixture: fx, evalFn: E.syncEvalFn(fx, E.makeRules()), params: { nGen: 300, keep: 20, s1Trials: 4, s2Top: 5, s2Trials: 8 } });
+  if (r.top.length !== 5 || r.counts.stage1 !== 20) throw new Error(JSON.stringify(r.counts));
+  return `battles=${r.counts.battles}`;
+});
+
+async function run(onEach) {
+  const out = [];
+  for (const t of tests) {
+    const t0 = E.now(); let r;
+    try { const d = await t.fn(); r = { name: t.name, ok: true, detail: String(d || ''), ms: Math.round(E.now() - t0) }; }
+    catch (e) { r = { name: t.name, ok: false, detail: String(e && e.message || e), ms: Math.round(E.now() - t0) }; }
+    out.push(r); if (onEach) onEach(r);
+  }
+  return out;
+}
+const API = { run, count: tests.length };
+G.ShinsenTests = API;
+if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script id="worker-src">/* Worker本体。エンジンの後ろに連結して使う。通信は一切しない。 */
+(function () {
+function makeCore(post) {
+const E = self.ShinsenEngine; let cancelled = false; const cache = {};
+const fxOf = (w) => cache[w] || (cache[w] = E.makeFixture(w));
+const yieldFn = () => new Promise(r => setTimeout(r, 0));
+const ctlFor = (id) => E.mkCtl({ yield: yieldFn, cancelled: () => cancelled, onProgress: (n) => post({ id, type: 'progress', done: n }) });
+const handlers = {
+  async ping() { return 'pong'; },
+  // 通信遮断の確認用プローブ(計測側の機能。計算には使わない)。遮断はCSP違反イベントで確認する
+  async netprobe() {
+    const U = 'https://example.invalid/ping', viol = []; let supported = true;
+    try { self.addEventListener('securitypolicyviolation', (e) => viol.push(e.effectiveDirective || e.violatedDirective || '?')); } catch (e) { supported = false; }
+    const res = {}, run = async (name, fn) => { const b = viol.length; try { await fn(); } catch (e) {} await new Promise(r => setTimeout(r, 100)); res[name] = viol.length > b ? viol[viol.length - 1] : false; };
+    await run('fetch', () => fetch(U, { mode: 'no-cors' }));
+    await run('xhr', () => new Promise(r => { try { const x = new XMLHttpRequest(); x.onerror = x.onload = () => r(); x.open('GET', U); x.send(); } catch (e) { r(); } }));
+    await run('websocket', () => new Promise(r => { try { const w = new WebSocket('wss://example.invalid/'); w.onerror = w.onclose = () => r(); } catch (e) { r(); } setTimeout(r, 800); }));
+    await run('importScripts', async () => { importScripts(U + '.js'); });
+    return { res, eventSupported: supported };
+  },
+  async trials(a, id) {
+    const fx = fxOf(a.workload), c = E.prepare(fx, fx.enemies[a.teams[0]], fx.enemies[a.teams[1]], E.makeRules(a.rules));
+    const t0 = E.now(), r = await E.runTrialsAsync(c, a.seed, a.from, a.to, E.newAcc(), ctlFor(id));
+    return { acc: r.acc, cancelled: r.cancelled, ms: E.now() - t0 };
+  },
+  async eval(a, id) {
+    const fx = fxOf(a.workload), out = new Array(a.cands.length), t0 = E.now();
+    await E.evalBlock(fx, E.makeRules(a.rules), a.cands, a.enemies, a.trials, a.seedBase, ctlFor(id), out);
+    return { res: out, cancelled: cancelled, ms: E.now() - t0 };
+  },
+  async replay(a) {
+    const fx = fxOf(a.workload), c = E.prepare(fx, fx.enemies[a.teams[0]], fx.enemies[a.teams[1]], E.makeRules(a.rules)), log = [];
+    E.runBattle(c, E.hash32(a.seed, a.idx), log);
+    const s = JSON.stringify(log); return { len: log.length, hash: E.hash32(s.length, s.split('').reduce((h, ch) => E.hash32(h, ch.charCodeAt(0)), 7)), cs: c.s.cs };
+  },
+};
+return async (m) => {
+  if (m.cmd === 'cancel') { cancelled = true; return; }
+  cancelled = false;
+  try { post({ id: m.id, type: 'done', result: await handlers[m.cmd](m.args, m.id) }); }
+  catch (err) { post({ id: m.id, type: 'error', error: { name: String(err && err.name || 'Error'), message: String(err && err.message || err), stack: String(err && err.stack || '').split('\n').slice(0, 6).join(' | ').slice(0, 600), cmd: m.cmd } }); }
+};
+}
+// 主スレッド実行(Worker不可環境の退避)用にも公開。Worker内では従来どおり self.onmessage に接続
+self.ShinsenWorkerCore = makeCore;
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) { const core = makeCore((m) => postMessage(m)); self.onmessage = (e) => core(e.data); }
+})();
+</script>
+<script id="app">(function () {
+'use strict';
+const E = ShinsenEngine, $ = (id) => document.getElementById(id);
+const records = [], logLines = [];
+let pool = null, poolSpawnMs = null, cancelReq = false, running = false, tests = null;
+const errors = []; let currentCase = null;
+function recErr(e, where, extra) {
+  const st = String((e && e.stack) || '');
+  const o = Object.assign({ name: (e && e.name) || 'Error', message: String((e && e.message) || e), where: where || (e && e.where) || '', stack: st.split('\n').slice(0, 6).map(x => x.trim().slice(0, 160)).join(' | '), case: currentCase, at: new Date().toISOString() }, extra || {});
+  errors.push(o); return o;
+}
+window.addEventListener('error', (ev) => { recErr(ev.error || { name: 'Error', message: ev.message }, `${ev.filename || ''}:${ev.lineno || 0}:${ev.colno || 0}`, { source: 'window.onerror' }); });
+window.addEventListener('unhandledrejection', (ev) => { recErr(ev.reason || { name: 'UnhandledRejection', message: 'unknown' }, 'promise', { source: 'unhandledrejection' }); });
+let abortAll = false, allMode = false; // 全部実行用: start()内でcancelReqが戻っても中断を保持する
+
+/* ---------- ユーティリティ ---------- */
+const median = (a) => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const fmt = (x, d = 0) => x == null ? '-' : Number(x).toFixed(d);
+function say(m) { const t = new Date().toLocaleTimeString('ja-JP'); logLines.push(t + ' ' + m); const el = $('log'); el.textContent = logLines.slice(-300).join('\n'); el.scrollTop = el.scrollHeight; }
+function prog(done, total, label) { $('bar').style.width = (total ? Math.min(100, 100 * done / total) : 0) + '%'; $('plabel').textContent = label + (total ? ` ${done}/${total}` : ''); }
+const lag = { max: 0, last: performance.now() };
+setInterval(() => { const t = performance.now(); lag.max = Math.max(lag.max, t - lag.last - 50); lag.last = t; }, 50);
+const cfg = () => ({
+  workers: +$('workers').value, seed: +$('seed').value | 0, repeats: Math.max(1, +$('repeats').value | 0),
+  wls: $('workload').value === 'all' ? ['light', 'medium', 'heavy'] : [$('workload').value],
+  sizes: [...document.querySelectorAll('.sz:checked')].map(x => +x.value), mode: $('mode').value, cancelSec: Math.min(60, Math.max(1, +$('cancelSec').value || 3)),
+  p5trials: Math.max(8, +$('p5trials').value | 0),
+});
+function deviceInfo() {
+  const ua = navigator.userAgent;
+  const os = (ua.match(/(iPhone OS|CPU OS|Android|Mac OS X|Windows NT|Linux)[ _\/]?([\d._]*)/) || [])[0] || 'unknown';
+  const br = (ua.match(/(Version\/[\d.]+ .*Safari|CriOS\/[\d.]+|Chrome\/[\d.]+|Firefox\/[\d.]+|FxiOS\/[\d.]+)/) || [])[0] || 'unknown';
+  return { device: $('device').value || '(未入力)', os: os.replace(/_/g, '.'), browser: br, ua, secureContext: window.isSecureContext, hardwareConcurrency: navigator.hardwareConcurrency || null,
+    deviceMemoryGB: navigator.deviceMemory || null, charging: $('charging').value, lowPowerMode: $('lowpower').value, visibility: document.visibilityState,
+    networkState: navigator.onLine ? 'online' : 'offline', screen: `${screen.width}x${screen.height}@${devicePixelRatio}` };
+}
+function heapMB() { return (performance.memory && performance.memory.usedJSHeapSize) ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null; }
+function rec(o) {
+  const c = cfg(), r = Object.assign({ engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION }, deviceInfo(), { workers: c.workers, seed: c.seed,
+    case: null, workload: null, requestedTrials: null, completedTrials: null, elapsedMs: null, throughput: null, cancelLatencyMs: null, reload: reloadFlag,
+    checksum: null, notes: null, at: new Date().toISOString(), heapMB: heapMB(), uiLagMaxMs: Math.round(lag.max), execMode: pool ? pool.mode : null, effectiveWorkers: pool ? pool.n : null }, o);
+  if (r.execMode === 'main-thread' && r.notes) r.notes = '[主スレッド実行(Worker不可)] ' + r.notes;
+  if (r.execMode === 'main-thread' && /^(合格|目標付近|暫定合格)/.test(r.verdict || '')) r.verdict += '【主スレッド実行・参考】';
+  records.push(r); renderRecords(); saveLocal(); return r;
+}
+
+/* ---------- Pool ---------- */
+class PoolBase {
+  constructor() { this.pend = new Map(); this.seq = 1; }
+  call(i, cmd, args, onProg) { return new Promise((res, rej) => { const id = this.seq++; this.pend.set(id, { res, rej, onProg }); this._send(i, { id, cmd, args }); }); }
+  _msg(m) {
+    const p = this.pend.get(m.id); if (!p) return;
+    if (m.type === 'progress') { p.onProg && p.onProg(m); return; }
+    this.pend.delete(m.id);
+    m.type === 'error' ? p.rej(Object.assign(new Error(m.error.message), { name: m.error.name, stack: m.error.stack, where: 'worker:' + m.error.cmd })) : p.res(m.result);
+  }
+}
+class Pool extends PoolBase {
+  constructor(n, kind) {
+    super(); this.n = n; this.mode = kind; this.ws = [];
+    const src = $('engine').textContent + '\n' + $('worker-src').textContent;
+    this.url = kind === 'data' ? 'data:text/javascript;charset=utf-8,' + encodeURIComponent(src) : URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    for (let i = 0; i < n; i++) {
+      const w = new Worker(this.url);
+      w.onmessage = (e) => this._msg(e.data);
+      w.onerror = (e) => { const o = recErr({ name: 'WorkerError', message: e.message || 'worker error(詳細なし)' }, `worker#${i}(${kind}) ${e.filename || ''}:${e.lineno || 0}:${e.colno || 0}`, { source: 'worker.onerror' }); say(`Workerエラー: ${o.message} @ ${o.where}`); for (const p of this.pend.values()) p.rej(Object.assign(new Error(o.message), { name: o.name, where: o.where })); this.pend.clear(); };
+      this.ws.push(w);
+    }
+  }
+  _send(i, m) { this.ws[i].postMessage(m); }
+  cancel() { this.ws.forEach(w => w.postMessage({ cmd: 'cancel' })); }
+  terminate() { this.ws.forEach(w => w.terminate()); if (this.mode === 'blob') URL.revokeObjectURL(this.url); }
+}
+// Workerが使えない環境(アプリ内WebView等)向けの退避。同じ処理を主スレッドで実行(30msごとにyield)。性能値は参考扱い
+class LocalPool extends PoolBase {
+  constructor() { super(); this.n = 1; this.mode = 'main-thread'; this.core = ShinsenWorkerCore((m) => this._msg(m)); }
+  _send(i, m) { this.core(m); }
+  cancel() { this.core({ cmd: 'cancel' }); }
+  terminate() {}
+}
+const poolDiag = []; let forceLocal = false;
+const withTimeout = (pr, ms, label) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error(label), { name: 'TimeoutError' })), ms))]);
+async function getPool(n) {
+  if (pool && pool.requested === n) return pool;
+  if (pool) { pool.terminate(); pool = null; }
+  const t = performance.now();
+  if (!forceLocal) for (const kind of ['blob', 'data']) {
+    let p = null; const t1 = performance.now();
+    try {
+      p = new Pool(n, kind); await Promise.all(p.ws.map((_, i) => withTimeout(p.call(i, 'ping', {}), 4000, 'Worker応答なし(ping 4秒)')));
+      poolDiag.push({ kind, ok: true, n, ms: Math.round(performance.now() - t1) }); p.requested = n; pool = p; poolSpawnMs = performance.now() - t;
+      say(`Worker(${kind}) ${n}個 起動 ${fmt(poolSpawnMs)}ms`); return pool;
+    } catch (e) {
+      const o = recErr(e, `Worker起動(${kind})`, { source: 'pool' }); poolDiag.push({ kind, ok: false, error: `${o.name}: ${o.message}` });
+      try { p && p.terminate(); } catch (_) {} say(`Worker(${kind})の起動に失敗: ${o.name}: ${o.message}`);
+    }
+  }
+  forceLocal = true; pool = new LocalPool(); pool.requested = n; if (!poolDiag.some(d => d.kind === 'main-thread')) poolDiag.push({ kind: 'main-thread', ok: true });
+  say('Workerが使えないため主スレッド実行に切替えました（性能値は参考扱い・Worker分割の検証は不可）'); return pool;
+}
+const fxCache = {}; const fxMain = (w) => fxCache[w] || (fxCache[w] = E.makeFixture(w));
+const TEAMS = [0, 1];
+
+async function trialsPool(p, wl, N, seed, rules, onProg) {
+  const W = p.n, per = Math.ceil(N / W), done = new Array(W).fill(0), t0 = performance.now(), ps = [];
+  for (let i = 0; i < W; i++) {
+    const from = i * per, to = Math.min(N, from + per); if (from >= to) continue;
+    ps.push(p.call(i, 'trials', { workload: wl, seed, from, to, teams: TEAMS, rules }, (m) => { done[i] = m.done; onProg && onProg(done.reduce((a, b) => a + b, 0), N); }));
+  }
+  const rs = await Promise.all(ps), acc = E.newAcc(); let cancelled = false;
+  for (const r of rs) { E.mergeAcc(acc, r.acc); cancelled = cancelled || r.cancelled; }
+  return { acc, ms: performance.now() - t0, cancelled };
+}
+function evalFnPool(p, wl, rules) {
+  return async (cands, enemies, trials, seedBase) => {
+    const W = p.n, per = Math.ceil(cands.length / W), ps = [], offs = [];
+    for (let i = 0; i < W; i++) {
+      const a = i * per, b = Math.min(cands.length, a + per); if (a >= b) continue; offs.push(a);
+      ps.push(p.call(i, 'eval', { workload: wl, rules, cands: cands.slice(a, b), enemies, trials, seedBase }));
+    }
+    const rs = await Promise.all(ps), out = new Array(cands.length).fill(undefined);
+    rs.forEach((r, k) => { for (let j = 0; j < r.res.length; j++) out[offs[k] + j] = r.res[j]; });
+    return out;
+  };
+}
+const sumTrials = (acc) => acc.w.join('/');
+
+/* ---------- P01 ---------- */
+async function runP01(c) {
+  const p = await getPool(c.workers);
+  for (const wl of c.wls) {
+    await trialsPool(p, wl, 300, c.seed, null); // ウォームアップ
+    for (const N of c.sizes) {
+      if (cancelReq) return; const ms = [], css = new Set(); let done = 0, ev = 0, wins = '';
+      for (let r = 0; r < c.repeats && !cancelReq; r++) {
+        prog(0, N, `P01 ${wl} ${N}試合 (${r + 1}/${c.repeats})`);
+        const x = await trialsPool(p, wl, N, c.seed, null, (d, t) => prog(d, t, `P01 ${wl} ${N}試合 (${r + 1}/${c.repeats})`));
+        if (x.cancelled) { rec({ case: 'P01', workload: wl, requestedTrials: N, completedTrials: x.acc.n, verdict: '中断(参考値なし・判定対象外)', notes: `中断。完了${x.acc.n}/${N}試合。時間は性能値として扱わない` }); return; } ms.push(x.ms); css.add(x.acc.cs); done = x.acc.n; ev = x.acc.ev; wins = sumTrials(x.acc);
+      }
+      if (!ms.length) continue; const med = median(ms), mx = Math.max(...ms);
+      const lim = N === 1000 ? 2000 : N === 10000 ? 15000 : null;
+      const verdict = lim == null ? '参考(目標なし)' : med <= lim ? `合格(目標${lim}ms以内)` : `未達(目標${lim}ms)`;
+      rec({ case: 'P01', workload: wl, requestedTrials: N, completedTrials: done, elapsedMs: +med.toFixed(1), maxElapsedMs: +mx.toFixed(1), runsMs: ms.map(v => +v.toFixed(1)),
+        throughput: +(N / (med / 1000)).toFixed(0), checksum: [...css].join(','), checksumStable: css.size === 1, eventsPerTrial: +(ev / done).toFixed(1), winsABD: wins,
+        verdict, notes: `中央値/最遅値(${ms.length}回)。ウォームアップ1回(300試合)除外。Worker起動${fmt(poolSpawnMs)}ms除外` });
+      say(`P01 ${wl} ${N}: 中央値${fmt(med)}ms 最遅${fmt(mx)}ms ${fmt(N / (med / 1000))}試合/s → ${verdict}`);
+    }
+  }
+}
+
+/* ---------- P02 ---------- */
+function p2params(c, nGen) {
+  const x = c.mode === 'precise' ? 4 : 1;
+  return { nGen: nGen || 1500, keep: 100, explore: 0.2, s1Trials: 16 * (x > 1 ? 2 : 1), s2Top: 10, s2Trials: 128 * x, seed: c.seed };
+}
+// 完了試合数は評価関数の戻り値(完了した候補のn)から実測する。計画値(counts.battles)とは別に持つ
+function countingEval(p, wl, rules, tally) {
+  const base = evalFnPool(p, wl, rules);
+  return async (cands, enemies, trials, seedBase) => {
+    if (cancelReq) return new Array(cands.length).fill(undefined);
+    const r = await base(cands, enemies, trials, seedBase);
+    for (const x of r) if (x) tally.battles += x.n;
+    return r;
+  };
+}
+async function pipelineOnce(p, wl, c, onStage) {
+  const fx = fxMain(wl), rules = E.makeRules(), tally = { battles: 0 };
+  const res = await E.searchPipeline({ fixture: fx, enemies: fx.enemies, evalFn: countingEval(p, wl, rules, tally), params: p2params(c), onStage, cancelled: () => cancelReq });
+  res.completedBattles = tally.battles; res.complete = !cancelReq && tally.battles === res.counts.battles && res.top.length > 0 && !res.top.some(t => t.provisional);
+  return res;
+}
+async function runP02(c) {
+  const p = await getPool(c.workers);
+  for (const wl of c.wls) {
+    await pipelineOnce(p, wl, Object.assign({}, c, { seed: c.seed + 1000 })); // ウォームアップ
+    const totals = [], stageMs = []; let last = null;
+    for (let r = 0; r < c.repeats && !cancelReq; r++) {
+      prog(0, 0, `P02 ${wl} 探索 (${r + 1}/${c.repeats})`); const t0 = performance.now();
+      last = await pipelineOnce(p, wl, c, (s) => prog(0, 0, `P02 ${wl} ${s} (${r + 1}/${c.repeats})`));
+      if (!last.complete) {
+        rec({ case: 'P02', workload: wl, requestedTrials: last.counts.battles, completedTrials: last.completedBattles, elapsedMs: null, verdict: '中断(参考値なし・判定対象外)',
+          notes: `中断。完了した候補の試合数のみ集計(計画${last.counts.battles}、完了${last.completedBattles})。途中の経過時間は性能値として扱わない`, counts: last.counts }); say(`P02 ${wl}: 中断 完了${last.completedBattles}/${last.counts.battles}試合`); last = null; break;
+      }
+      totals.push(performance.now() - t0); stageMs.push(last.stages.map(s => Math.round(s.ms)));
+    }
+    if (!last || !totals.length) continue; const med = median(totals);
+    const verdict = med <= 15000 ? '目標付近(15秒以内)' : med <= 25000 ? '要検討(15〜25秒)' : '未達(25秒超)';
+    rec({ case: 'P02', workload: wl, requestedTrials: last.counts.battles, completedTrials: last.completedBattles, elapsedMs: +med.toFixed(0), maxElapsedMs: +Math.max(...totals).toFixed(0), runsMs: totals.map(Math.round),
+      throughput: +(last.counts.battles / (med / 1000)).toFixed(0), mode: c.mode, stages: last.stages.map(s => ({ name: s.name, medianMs: Math.round(median(stageMs.map(a => a[last.stages.indexOf(s)]))), n: s.n, battles: s.battles || 0 })),
+      counts: last.counts, top3: last.top.slice(0, 3).map(t => ({ team: E.teamKey(t.team), score: +t.score.toFixed(1), ci95: +t.ci.toFixed(1), worstEnemy: +t.worst.toFixed(1) })),
+      checksum: E.hash32(1, Math.round(last.top[0].score * 100)) + ':' + E.teamKey(last.top[0].team), verdict, notes: '1回ウォームアップ除外。生成/採点/試行の時間を分離。「検索済み候補内の上位」であり最強の保証ではない' });
+    say(`P02 ${wl}: 中央値${fmt(med)}ms (内訳 ${last.stages.map(s => s.name + Math.round(s.ms) + 'ms').join(' / ')}) → ${verdict}`);
+  }
+}
+
+/* ---------- P03 ---------- */
+async function runP03(c) {
+  const p = await getPool(c.workers), wl = c.wls[c.wls.length > 1 ? 1 : 0];
+  lag.max = 0; let ok = true, sig = null, notes = [];
+  for (let i = 0; i < 3 && !cancelReq; i++) {
+    prog(0, 0, `P03 連続実行 ${i + 1}/3`);
+    try { const r = await pipelineOnce(p, wl, c); if (!r.complete) { ok = false; notes.push('中断または未完了'); break; } const s = E.teamKey(r.top[0].team) + '@' + r.top[0].score.toFixed(2); if (sig && s !== sig) { ok = false; notes.push('連続実行で結果不一致'); } sig = s; }
+    catch (e) { ok = false; notes.push('例外: ' + e.message); break; }
+  }
+  const lagA = Math.round(lag.max);
+  rec({ case: 'P03', workload: wl, requestedTrials: 3, completedTrials: ok ? 3 : null, elapsedMs: null, verdict: ok ? '連続3回完走・結果一致' : (cancelReq ? '中断(判定対象外)' : '不合格'), notes: ['連続3回(通常モード探索)', ...notes].join(' / '), uiLagMaxMs: lagA, checksum: sig });
+  say(`P03a: 連続3回 ${ok ? 'OK' : 'NG'} UI遅延最大${lagA}ms`);
+  if (cancelReq) return;
+  // 重負荷を中断
+  lag.max = 0; const heavyN = 5000000, t0 = performance.now(); let done = 0, cancelAt = null;
+  const pr = trialsPool(p, 'heavy', heavyN, c.seed, null, (d) => { done = d; prog(d, heavyN, `P03 重負荷(${c.cancelSec}秒後に自動中断)`); });
+  await new Promise(r => setTimeout(r, c.cancelSec * 1000));
+  cancelAt = performance.now(); p.cancel(); const x = await pr, latency = performance.now() - cancelAt;
+  const ok2 = x.cancelled && latency <= 500;
+  rec({ case: 'P03', workload: 'heavy', requestedTrials: heavyN, completedTrials: x.acc.n, elapsedMs: +(performance.now() - t0).toFixed(0), cancelLatencyMs: +latency.toFixed(0), uiLagMaxMs: Math.round(lag.max),
+    verdict: ok2 ? `中断成功(${fmt(latency)}ms ≤ 500ms目標)` : `要確認(中断${x.cancelled ? '成功' : '失敗'}, ${fmt(latency)}ms)`, notes: `${c.cancelSec}秒後に自動中断。スクロール反応・熱・電池は手動観察して記録すること` });
+  say(`P03b: 中断遅延${fmt(latency)}ms 完了試合${x.acc.n}`);
+}
+
+/* ---------- P04 ---------- */
+async function runP04(c) {
+  const wl = c.wls[0], N = 1000, res = [];
+  for (const W of [1, 2, 4]) {
+    const p = await getPool(W); prog(0, 0, `P04 Worker${W}`);
+    for (let k = 0; k < (W === 1 ? 2 : 1); k++) { const x = await trialsPool(p, wl, N, c.seed, null); res.push({ W, run: k, cs: x.acc.cs, w: x.acc.w.join('/'), ev: x.acc.ev }); }
+  }
+  const same = res.every(r => r.cs === res[0].cs && r.w === res[0].w && r.ev === res[0].ev);
+  // 1試合の詳細ログ: Worker内と主スレッドで一致
+  const p1 = await getPool(1), rw = await p1.call(0, 'replay', { workload: wl, seed: c.seed, idx: 0, teams: TEAMS });
+  const fx = fxMain(wl), cx = E.prepare(fx, fx.enemies[0], fx.enemies[1], E.makeRules()), log = []; E.runBattle(cx, E.hash32(c.seed, 0), log);
+  const s = JSON.stringify(log); let h = 7; for (let i = 0; i < s.length; i++) h = E.hash32(h, s.charCodeAt(i)); const mainHash = E.hash32(s.length, h);
+  const logSame = rw.hash === mainHash && rw.len === log.length;
+  rec({ case: 'P04', workload: wl, requestedTrials: N, completedTrials: N, checksum: String(res[0].cs), verdict: pool.mode === 'main-thread' ? (same && logSame ? '参考(主スレッド実行のためWorker分割の不変性は未検証。再実行・1試合ログは一致)' : '不合格') : same && logSame ? '合格(Worker1/2/4・再実行で集計一致、1試合ログ一致)' : '不合格', notes: `集計一致=${same} 1試合ログ一致=${logSame} / ${res.map(r => `W${r.W}:${r.cs}`).join(' ')}`, details: res });
+  say(`P04: ${same && logSame ? '一致' : '不一致あり'}`);
+}
+
+/* ---------- P05 ---------- */
+async function runP05(c) {
+  const wl = c.wls[c.wls.length > 1 ? 1 : 0], p = await getPool(c.workers), fx = fxMain(wl), rules = E.makeRules();
+  // 小規模プール: 同一兵種の武将4名＋その兵種に適性のある追加戦法6種(適性外で全候補が非合法になるのを避ける)
+  const ty = fx.generals[0].type, genIds = fx.generals.filter(g => g.type === ty).slice(0, 4).map(g => g.id);
+  const tacIds = fx.tactics.filter(t => t.id >= 30 && (t.allowed & (1 << ty))).slice(0, 6).map(t => t.id), cons = { costLimit: 99 };
+  const all = E.enumerateCandidates(fx, genIds, tacIds, cons);
+  if (all.length < 20) throw new Error('小規模プールの候補が少なすぎる: ' + all.length);
+  prog(0, 0, `P05 全列挙 ${all.length}候補`); const ef = evalFnPool(p, wl, rules), T0 = performance.now();
+  const base = await ef(all, fx.enemies, c.p5trials, E.hash32(c.seed, 3)); const baseMs = performance.now() - T0;
+  if (cancelReq || base.some(x => !x)) { rec({ case: 'P05', workload: wl, requestedTrials: all.length * 3 * c.p5trials, completedTrials: base.filter(x => x).length * 3 * c.p5trials, verdict: '中断(判定対象外)', notes: '全列挙の途中で中断' }); return; }
+  const idx = all.map((t, i) => i).sort((a, b) => base[b].score - base[a].score), bk = (i) => E.teamKey(all[i]);
+  const baseTop = idx.slice(0, 10), bestScore = base[idx[0]].score, baseScoreByKey = new Map(all.map((t, i) => [bk(i), base[i].score]));
+  // 限定探索: 小規模プールから部分サンプリング
+  const T1 = performance.now();
+  const tally = { battles: 0 };
+  const r = await E.searchPipeline({ fixture: fx, enemies: fx.enemies, evalFn: countingEval(p, wl, rules, tally), params: { nGen: 400, keep: 100, explore: 0.2, s1Trials: 16, s2Top: 10, s2Trials: 128, seed: c.seed, cons, pools: { gen: genIds, tac: tacIds } }, cancelled: () => cancelReq });
+  const limMs = performance.now() - T1; r.complete = !cancelReq && tally.battles === r.counts.battles && r.top.length > 0;
+  if (!r.complete) { rec({ case: 'P05', workload: wl, verdict: '中断(判定対象外)', notes: '限定探索の途中で中断' }); return; }
+  const evalSet = new Set(r.evaluated.map(E.teamKey)), topSet = new Set(r.top.map(t => E.teamKey(t.team)));
+  const missedEval = baseTop.filter(i => !evalSet.has(bk(i))).length, recall = baseTop.filter(i => topSet.has(bk(i))).length;
+  const pipeBestBase = baseScoreByKey.get(E.teamKey(r.top[0].team)), gap = 100 * (bestScore - pipeBestBase) / Math.max(bestScore, 1e-9);
+  const ok = gap <= 5;
+  rec({ case: 'P05', workload: wl, requestedTrials: all.length * 3 * c.p5trials, completedTrials: all.length * 3 * c.p5trials, elapsedMs: +baseMs.toFixed(0), verdict: ok ? `暫定合格(基準最良に対し${gap.toFixed(2)}% ≤ 5%)` : `未達(差${gap.toFixed(2)}% > 5%)`,
+    notes: `全列挙${all.length}候補(同一兵種の武将4/追加戦法6、副将順・戦法順を正規化済)・基準は各候補×敵3×${c.p5trials}試合(共通seed)。スコア=勝1・敗0・引分=残存兵力比の百分率。基準自体にも標本誤差あり(±数pt)。限定探索${fmt(limMs)}ms(全列挙${fmt(baseMs)}ms)`,
+    metrics: { candidates: all.length, evaluatedByLimited: r.evaluated.length, baseBest: +bestScore.toFixed(2), limitedBestBaseScore: +pipeBestBase.toFixed(2), scoreGapPct: +gap.toFixed(2), top10Recall: recall, baseTop10MissedBeforeStage1: missedEval,
+      baseTop10: baseTop.map(i => ({ team: bk(i), score: +base[i].score.toFixed(1) })), limitedTop10: r.top.map(t => ({ team: E.teamKey(t.team), score: +t.score.toFixed(1), baseScore: +(baseScoreByKey.get(E.teamKey(t.team)) || 0).toFixed(1) })), limitedMs: Math.round(limMs), fullMs: Math.round(baseMs) } });
+  say(`P05: 上位10再現率${recall}/10 取り逃し(段階1前)${missedEval} スコア差${gap.toFixed(2)}% → ${ok ? '暫定合格' : '未達'}`);
+}
+
+/* ---------- P06 ---------- */
+// 通信遮断の確認: ①CSPの存在 ②計算中の通信API呼出しを数える ③resourceタイミングを監視
+// ④通信を意図的に試行し「CSP違反イベント」で遮断を確認(オフラインや名前解決失敗と区別するため)。Workerでも同様。
+const viol = []; let probing = false, netAttempts = 0; const netLog = [], resSeen = [];
+const onViol = (e) => viol.push({ d: e.effectiveDirective || e.violatedDirective || '?', u: String(e.blockedURI || '').slice(0, 60) });
+document.addEventListener('securitypolicyviolation', onViol);
+(function hookNet() {
+  const cnt = (n) => { if (!probing) { netAttempts++; netLog.push(n); } };
+  try { const f = window.fetch; if (f) window.fetch = function () { cnt('fetch'); return f.apply(this, arguments); }; } catch (e) {}
+  try { const o = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function () { cnt('xhr'); return o.apply(this, arguments); }; } catch (e) {}
+  try { if (window.WebSocket) window.WebSocket = new Proxy(window.WebSocket, { construct(t, a) { cnt('websocket'); return Reflect.construct(t, a); } }); } catch (e) {}
+  try { if (navigator.sendBeacon) { const b = navigator.sendBeacon.bind(navigator); navigator.sendBeacon = function () { cnt('beacon'); return b.apply(null, arguments); }; } } catch (e) {}
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!probing) resSeen.push(e.name.slice(0, 60)); }).observe({ type: 'resource' }); } catch (e) {}
+})();
+const resCount = () => performance.getEntriesByType('resource').length;
+const PU = 'https://example.invalid/ping';
+async function probeMain() {
+  probing = true; const out = {};
+  const run = async (name, fn) => { const b = viol.length; try { await fn(); } catch (e) {} await new Promise(r => setTimeout(r, 100)); out[name] = viol.length > b ? viol[viol.length - 1].d : false; };
+  await run('fetch', () => fetch(PU, { mode: 'no-cors' }));
+  await run('xhr', () => new Promise(r => { try { const x = new XMLHttpRequest(); x.onerror = x.onload = () => r(); x.open('GET', PU); x.send(); } catch (e) { r(); } }));
+  await run('websocket', () => new Promise(r => { try { const w = new WebSocket('wss://example.invalid/'); w.onerror = w.onclose = () => r(); } catch (e) { r(); } setTimeout(r, 800); }));
+  await run('beacon', () => { navigator.sendBeacon(PU, 'x'); });
+  await run('image', () => new Promise(r => { const i = new Image(); i.onerror = i.onload = () => r(); i.src = PU + '.png'; setTimeout(r, 800); }));
+  probing = false; return out;
+}
+async function runP06(c) {
+  const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]'), csp = meta ? meta.content : '';
+  const cspOk = /connect-src 'none'/.test(csp) && /default-src 'none'/.test(csp);
+  const before = resCount(), n0 = netAttempts, rs0 = resSeen.length, v0 = viol.length, c2 = Object.assign({}, c, { wls: ['medium'], repeats: 1 });
+  const p = await getPool(c.workers);
+  const x = await trialsPool(p, 'medium', 1000, c.seed, null); const r = await pipelineOnce(p, 'medium', Object.assign({}, c2, { mode: 'normal' }));
+  const json = JSON.stringify(buildExport()); const blobOk = (new Blob([json])).size > 0;
+  await new Promise(r2 => setTimeout(r2, 150));
+  const addedRes = performance.getEntriesByType('resource').slice(before).map(e => e.name.slice(0, 60)).concat(resSeen.slice(rs0));
+  const computeAttempts = netAttempts - n0, computeViol = viol.length - v0;
+  const mainProbe = await probeMain();
+  let workerProbe = null; if (p.mode === 'main-thread') workerProbe = { res: { 'main-thread': 'Workerなし(主スレッドの試験で代替)' }, eventSupported: true }; else try { workerProbe = await p.call(0, 'netprobe', {}); } catch (e) { workerProbe = { error: String(e.message || e) }; }
+  const mainOk = Object.values(mainProbe).every(v => v), workerOk = !!(workerProbe && workerProbe.res && Object.values(workerProbe.res).every(v => v));
+  const computeOk = computeAttempts === 0 && addedRes.length === 0 && computeViol === 0 && x.acc.n === 1000 && r.complete && blobOk;
+  const ok = cspOk && computeOk && mainOk && workerOk;
+  rec({ case: 'P06', workload: 'medium', requestedTrials: 1000, completedTrials: x.acc.n, checksum: String(x.acc.cs),
+    verdict: ok ? '合格(CSP有・計算中の通信0・全プローブがCSPで遮断確認・JSON書出し可)' : '要確認(下記notes参照)',
+    notes: `CSP有=${cspOk} / 計算中: 通信API呼出し${computeAttempts}件・新規resource${addedRes.length}件・CSP違反${computeViol}件 / プローブ遮断(main)=${JSON.stringify(mainProbe)} (worker)=${JSON.stringify(workerProbe)} / 起動時オンライン=${navigator.onLine}。遮断はCSP違反イベントで確認(オフライン・DNS失敗では成立しない)。Workerでイベント非対応の端末では worker側がfalseとなり「要確認」。実機では機内モードでも再実行すること`,
+    net: { cspOk, csp, computeAttempts, addedResources: addedRes, netLog, mainProbe, workerProbe } });
+  say(`P06: ${ok ? '合格' : '要確認'} 計算中通信${computeAttempts}件 main遮断=${mainOk} worker遮断=${workerOk}`);
+}
+
+/* ---------- 単体テスト ---------- */
+async function runUnit() {
+  const list = $('tests'); list.innerHTML = '';
+  const res = await ShinsenTests.run((r) => { const li = document.createElement('li'); li.className = r.ok ? 'ok' : 'ng'; li.textContent = `${r.ok ? '✔' : '✘'} ${r.name} — ${r.detail}`; list.appendChild(li); });
+  tests = res; const f = res.filter(r => !r.ok).length;
+  rec({ case: 'UNIT', verdict: f ? `${f}件失敗` : `${res.length}/${res.length}合格`, notes: '主スレッド上で実行', details: res });
+  say(`単体テスト ${res.length - f}/${res.length}`);
+}
+
+/* ---------- 実行制御 ---------- */
+const CASES = { P01: runP01, P02: runP02, P03: runP03, P04: runP04, P05: runP05, P06: runP06, UNIT: runUnit };
+let reloadFlag = false;
+try { if (sessionStorage.getItem('sb-running')) reloadFlag = true; } catch (e) {}
+async function start(name) {
+  if (running) return; running = true; cancelReq = false; setBusy(true);
+  try { sessionStorage.setItem('sb-running', name); } catch (e) {}
+  currentCase = name; const c = cfg(); lag.max = 0; const n0 = records.length;
+  try { say(`開始 ${name} (workers=${c.workers}, seed=${c.seed})`); await CASES[name](c); if (cancelReq && records.length === n0) rec({ case: name, verdict: '中断(判定対象外)', notes: '結果が出る前に中断。性能値なし' }); }
+  catch (e) { const o = recErr(e, 'case:' + name, { source: 'start' }); say(`エラー: ${o.name}: ${o.message} @ ${o.where}`); rec({ case: name, verdict: 'エラー', error: o, notes: `${o.name}: ${o.message} @ ${o.where}` }); }
+  try { sessionStorage.removeItem('sb-running'); } catch (e) {}
+  running = false; setBusy(false); prog(0, 0, cancelReq ? '中断しました' : '完了'); cancelReq = false;
+}
+async function runAll() {
+  if (running || allMode) return; abortAll = false; allMode = true; setBusy(true);
+  try {
+    await start('UNIT');
+    for (const n of ['P01', 'P02', 'P04', 'P05', 'P03', 'P06']) { if (abortAll) { say('全部実行を中断: ' + n + ' 以降は実行しません'); break; } await start(n); }
+  } finally { allMode = false; setBusy(false); }
+}
+function setBusy(b) { const x = b || allMode; document.querySelectorAll('button.run').forEach(e => e.disabled = x); $('cancel').disabled = !x; }
+function cancel() { abortAll = true; cancelReq = true; if (pool) pool.cancel(); say('中断要求'); }
+
+/* ---------- 結果表示・書出し ---------- */
+function envInfo() {
+  let inIframe = false; try { inIframe = window.top !== window; } catch (e) { inIframe = true; }
+  const ua = navigator.userAgent, embedded = inIframe || location.protocol === 'about:' || /Claude\//.test(ua) || (/iPhone|iPad/.test(ua) && !/Safari\//.test(ua));
+  return { page: { href: String(location.href).slice(0, 80), protocol: location.protocol, origin: String(location.origin), inIframe, embeddedSuspected: embedded }, exec: { mode: pool ? pool.mode : null, effectiveWorkers: pool ? pool.n : null, attempts: poolDiag } };
+}
+const META_NOTE = '合成データによる性能検証。実ゲームの再現精度の検証結果ではない';
+function buildExport() { return { meta: { kind: 'full', engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION, note: META_NOTE, exportedAt: new Date().toISOString() }, device: deviceInfo(), env: envInfo(), records, errors, parameterLedger: E.LEDGER, defaultRules: E.DEFAULT_RULES }; }
+// 共有用の要約: 測定値と判定のみ。計算式(defaultRules)・根拠台帳・候補/編成の詳細リストは含めない
+const KEEP = ['case', 'workload', 'requestedTrials', 'completedTrials', 'elapsedMs', 'maxElapsedMs', 'runsMs', 'throughput', 'cancelLatencyMs', 'uiLagMaxMs', 'reload', 'checksum', 'checksumStable', 'eventsPerTrial', 'winsABD', 'mode', 'verdict', 'notes', 'error', 'heapMB', 'workers', 'effectiveWorkers', 'execMode', 'seed', 'at'];
+function slim(r) {
+  const o = {}; for (const k of KEEP) if (r[k] != null) o[k] = r[k];
+  if (r.stages) o.stages = r.stages; if (r.counts) o.counts = r.counts; if (r.top3) o.top3 = r.top3;
+  if (r.metrics) { const m = Object.assign({}, r.metrics); delete m.baseTop10; delete m.limitedTop10; o.metrics = m; }
+  if (r.net) o.net = { cspOk: r.net.cspOk, computeAttempts: r.net.computeAttempts, addedResources: r.net.addedResources.length, mainProbe: r.net.mainProbe, workerProbe: r.net.workerProbe && (r.net.workerProbe.res || r.net.workerProbe.error) };
+  if (r.case === 'UNIT' && r.details) o.unit = { total: r.details.length, failed: r.details.filter(x => !x.ok).map(x => x.name + ': ' + x.detail) };
+  return o;
+}
+function buildSummary() { return { meta: { kind: 'summary', engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION, note: META_NOTE + '。詳細は「完全版JSONを書き出す」', exportedAt: new Date().toISOString() }, device: deviceInfo(), env: envInfo(), records: records.map(slim), errors }; }
+function shareMsg(m) { $('shareMsg').textContent = m; say(m); }
+function copyViaTextarea(t) {
+  try { const ta = $('json'); ta.value = t; ta.focus(); ta.select(); ta.setSelectionRange(0, t.length); return document.execCommand('copy'); }
+  catch (e) { recErr(e, 'execCommand(copy)', { source: 'copy' }); return false; }
+}
+async function copySummary() {
+  if (!records.length && !errors.length) { shareMsg('まだ測定結果がありません'); return; }
+  const t = JSON.stringify(buildSummary(), null, 1); $('json').value = t; let ok = false;
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { recErr(e, 'clipboard.writeText', { source: 'copy' }); }
+  if (!ok) ok = copyViaTextarea(t);
+  shareMsg(ok ? `結果をコピーしました（${t.length}文字・要約版）` : 'コピーに失敗しました。下のテキスト欄を長押しして全選択→コピーしてください');
+}
+async function shareJson() {
+  if (!records.length && !errors.length) { shareMsg('まだ測定結果がありません'); return; }
+  const t = JSON.stringify(buildSummary(), null, 1); $('json').value = t; let file = null;
+  try { file = new File([t], `shinsen-bench-summary-${Date.now()}.json`, { type: 'application/json' }); } catch (e) { recErr(e, 'new File', { source: 'share' }); }
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: '真戦ベンチ測定結果(要約)' }); shareMsg('共有メニューを開きました（要約版）'); }
+    catch (e) { if (e && e.name === 'AbortError') shareMsg('共有をキャンセルしました'); else { recErr(e, 'navigator.share', { source: 'share' }); shareMsg(`共有に失敗しました(${e.name}: ${e.message})。「結果をコピー」か完全版の書き出しを使ってください`); } }
+  } else shareMsg('この端末・ブラウザはファイル共有に非対応です。「結果をコピー」か「完全版JSONを書き出す」を使ってください');
+}
+function renderRecords() {
+  const tb = $('rows'); tb.innerHTML = '';
+  records.slice().reverse().forEach((r) => {
+    const tr = document.createElement('tr');
+    const cells = [r.case, r.workload || '-', r.requestedTrials != null ? r.requestedTrials : '-', r.elapsedMs != null ? fmt(r.elapsedMs) + (r.maxElapsedMs ? ` (最遅${fmt(r.maxElapsedMs)})` : '') : '-', r.throughput != null ? r.throughput : '-', r.cancelLatencyMs != null ? r.cancelLatencyMs : '-', r.verdict || '-'];
+    cells.forEach((v, i) => { const td = document.createElement('td'); td.textContent = v; if (i === 6) td.className = /不合格|未達|エラー|失敗/.test(v) ? 'ng' : /合格|成功|一致|目標付近/.test(v) ? 'ok' : ''; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+}
+function saveLocal() { try { localStorage.setItem('sb-results', JSON.stringify(buildExport())); } catch (e) {} }
+function download() {
+  const s = JSON.stringify(buildExport(), null, 2); $('json').value = s;
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([s], { type: 'application/json' })); a.download = `shinsen-bench-${Date.now()}.json`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { recErr(e, 'download', { source: 'download' }); shareMsg('ダウンロードに失敗。下のテキスト欄(完全版)をコピーしてください'); }
+}
+function showSaved() { try { const s = localStorage.getItem('sb-results'); if (!s) { say('保存結果なし'); return; } $('json').value = JSON.stringify(JSON.parse(s), null, 2); say('前回保存分を下に表示'); } catch (e) { say('読み出し失敗'); } }
+
+/* ---------- 起動 ---------- */
+document.querySelectorAll('button.run').forEach(b => b.addEventListener('click', () => b.dataset.case === 'ALL' ? runAll() : start(b.dataset.case)));
+$('cancel').addEventListener('click', cancel); $('dl').addEventListener('click', download); $('showSaved').addEventListener('click', showSaved); $('copy').addEventListener('click', copySummary); $('share').addEventListener('click', shareJson);
+$('info').textContent = `engine ${E.ENGINE_VERSION} / fixture ${E.FIXTURE_VERSION} / secure=${window.isSecureContext} / cores=${navigator.hardwareConcurrency || '?'} / ${navigator.userAgent}`;
+if (envInfo().page.embeddedSuspected) $('embedWarn').hidden = false;
+if (reloadFlag) { $('reload').hidden = false; try { sessionStorage.removeItem('sb-running'); } catch (e) {} }
+window.__bench = { getPool, start, runAll, records, errors, cfg, buildExport, buildSummary, copySummary, shareJson, cancel };
+setBusy(false);
+})();
+</script>
+</body></html>
