@@ -6,6 +6,17 @@ const yieldFn = () => new Promise(r => setTimeout(r, 0));
 const ctlFor = (id) => E.mkCtl({ yield: yieldFn, cancelled: () => cancelled, onProgress: (n) => postMessage({ id, type: 'progress', done: n }) });
 const handlers = {
   async ping() { return 'pong'; },
+  // 通信遮断の確認用プローブ(計測側の機能。計算には使わない)。遮断はCSP違反イベントで確認する
+  async netprobe() {
+    const U = 'https://example.invalid/ping', viol = []; let supported = true;
+    try { self.addEventListener('securitypolicyviolation', (e) => viol.push(e.effectiveDirective || e.violatedDirective || '?')); } catch (e) { supported = false; }
+    const res = {}, run = async (name, fn) => { const b = viol.length; try { await fn(); } catch (e) {} await new Promise(r => setTimeout(r, 100)); res[name] = viol.length > b ? viol[viol.length - 1] : false; };
+    await run('fetch', () => fetch(U, { mode: 'no-cors' }));
+    await run('xhr', () => new Promise(r => { try { const x = new XMLHttpRequest(); x.onerror = x.onload = () => r(); x.open('GET', U); x.send(); } catch (e) { r(); } }));
+    await run('websocket', () => new Promise(r => { try { const w = new WebSocket('wss://example.invalid/'); w.onerror = w.onclose = () => r(); } catch (e) { r(); } setTimeout(r, 800); }));
+    await run('importScripts', async () => { importScripts(U + '.js'); });
+    return { res, eventSupported: supported };
+  },
   async trials(a, id) {
     const fx = fxOf(a.workload), c = E.prepare(fx, fx.enemies[a.teams[0]], fx.enemies[a.teams[1]], E.makeRules(a.rules));
     const t0 = E.now(), r = await E.runTrialsAsync(c, a.seed, a.from, a.to, E.newAcc(), ctlFor(id));

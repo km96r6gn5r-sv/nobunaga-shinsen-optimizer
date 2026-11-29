@@ -3,6 +3,7 @@
 const E = ShinsenEngine, $ = (id) => document.getElementById(id);
 const records = [], logLines = [];
 let pool = null, poolSpawnMs = null, cancelReq = false, running = false, tests = null;
+let abortAll = false, allMode = false; // 全部実行用: start()内でcancelReqが戻っても中断を保持する
 
 /* ---------- ユーティリティ ---------- */
 const median = (a) => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -95,7 +96,7 @@ async function runP01(c) {
       for (let r = 0; r < c.repeats && !cancelReq; r++) {
         prog(0, N, `P01 ${wl} ${N}試合 (${r + 1}/${c.repeats})`);
         const x = await trialsPool(p, wl, N, c.seed, null, (d, t) => prog(d, t, `P01 ${wl} ${N}試合 (${r + 1}/${c.repeats})`));
-        if (x.cancelled) break; ms.push(x.ms); css.add(x.acc.cs); done = x.acc.n; ev = x.acc.ev; wins = sumTrials(x.acc);
+        if (x.cancelled) { rec({ case: 'P01', workload: wl, requestedTrials: N, completedTrials: x.acc.n, verdict: '中断(参考値なし・判定対象外)', notes: `中断。完了${x.acc.n}/${N}試合。時間は性能値として扱わない` }); return; } ms.push(x.ms); css.add(x.acc.cs); done = x.acc.n; ev = x.acc.ev; wins = sumTrials(x.acc);
       }
       if (!ms.length) continue; const med = median(ms), mx = Math.max(...ms);
       const lim = N === 1000 ? 2000 : N === 10000 ? 15000 : null;
@@ -113,9 +114,21 @@ function p2params(c, nGen) {
   const x = c.mode === 'precise' ? 4 : 1;
   return { nGen: nGen || 1500, keep: 100, explore: 0.2, s1Trials: 16 * (x > 1 ? 2 : 1), s2Top: 10, s2Trials: 128 * x, seed: c.seed };
 }
+// 完了試合数は評価関数の戻り値(完了した候補のn)から実測する。計画値(counts.battles)とは別に持つ
+function countingEval(p, wl, rules, tally) {
+  const base = evalFnPool(p, wl, rules);
+  return async (cands, enemies, trials, seedBase) => {
+    if (cancelReq) return new Array(cands.length).fill(undefined);
+    const r = await base(cands, enemies, trials, seedBase);
+    for (const x of r) if (x) tally.battles += x.n;
+    return r;
+  };
+}
 async function pipelineOnce(p, wl, c, onStage) {
-  const fx = fxMain(wl), rules = E.makeRules();
-  return E.searchPipeline({ fixture: fx, enemies: fx.enemies, evalFn: evalFnPool(p, wl, rules), params: p2params(c), onStage, cancelled: () => cancelReq });
+  const fx = fxMain(wl), rules = E.makeRules(), tally = { battles: 0 };
+  const res = await E.searchPipeline({ fixture: fx, enemies: fx.enemies, evalFn: countingEval(p, wl, rules, tally), params: p2params(c), onStage, cancelled: () => cancelReq });
+  res.completedBattles = tally.battles; res.complete = !cancelReq && tally.battles === res.counts.battles && res.top.length > 0 && !res.top.some(t => t.provisional);
+  return res;
 }
 async function runP02(c) {
   const p = await getPool(c.workers);
@@ -125,11 +138,15 @@ async function runP02(c) {
     for (let r = 0; r < c.repeats && !cancelReq; r++) {
       prog(0, 0, `P02 ${wl} 探索 (${r + 1}/${c.repeats})`); const t0 = performance.now();
       last = await pipelineOnce(p, wl, c, (s) => prog(0, 0, `P02 ${wl} ${s} (${r + 1}/${c.repeats})`));
+      if (!last.complete) {
+        rec({ case: 'P02', workload: wl, requestedTrials: last.counts.battles, completedTrials: last.completedBattles, elapsedMs: null, verdict: '中断(参考値なし・判定対象外)',
+          notes: `中断。完了した候補の試合数のみ集計(計画${last.counts.battles}、完了${last.completedBattles})。途中の経過時間は性能値として扱わない`, counts: last.counts }); say(`P02 ${wl}: 中断 完了${last.completedBattles}/${last.counts.battles}試合`); last = null; break;
+      }
       totals.push(performance.now() - t0); stageMs.push(last.stages.map(s => Math.round(s.ms)));
     }
-    if (!last) continue; const med = median(totals);
+    if (!last || !totals.length) continue; const med = median(totals);
     const verdict = med <= 15000 ? '目標付近(15秒以内)' : med <= 25000 ? '要検討(15〜25秒)' : '未達(25秒超)';
-    rec({ case: 'P02', workload: wl, requestedTrials: last.counts.battles, completedTrials: last.counts.battles, elapsedMs: +med.toFixed(0), maxElapsedMs: +Math.max(...totals).toFixed(0), runsMs: totals.map(Math.round),
+    rec({ case: 'P02', workload: wl, requestedTrials: last.counts.battles, completedTrials: last.completedBattles, elapsedMs: +med.toFixed(0), maxElapsedMs: +Math.max(...totals).toFixed(0), runsMs: totals.map(Math.round),
       throughput: +(last.counts.battles / (med / 1000)).toFixed(0), mode: c.mode, stages: last.stages.map(s => ({ name: s.name, medianMs: Math.round(median(stageMs.map(a => a[last.stages.indexOf(s)]))), n: s.n, battles: s.battles || 0 })),
       counts: last.counts, top3: last.top.slice(0, 3).map(t => ({ team: E.teamKey(t.team), score: +t.score.toFixed(1), ci95: +t.ci.toFixed(1), worstEnemy: +t.worst.toFixed(1) })),
       checksum: E.hash32(1, Math.round(last.top[0].score * 100)) + ':' + E.teamKey(last.top[0].team), verdict, notes: '1回ウォームアップ除外。生成/採点/試行の時間を分離。「検索済み候補内の上位」であり最強の保証ではない' });
@@ -143,11 +160,11 @@ async function runP03(c) {
   lag.max = 0; let ok = true, sig = null, notes = [];
   for (let i = 0; i < 3 && !cancelReq; i++) {
     prog(0, 0, `P03 連続実行 ${i + 1}/3`);
-    try { const r = await pipelineOnce(p, wl, c); const s = E.teamKey(r.top[0].team) + '@' + r.top[0].score.toFixed(2); if (sig && s !== sig) { ok = false; notes.push('連続実行で結果不一致'); } sig = s; }
+    try { const r = await pipelineOnce(p, wl, c); if (!r.complete) { ok = false; notes.push('中断または未完了'); break; } const s = E.teamKey(r.top[0].team) + '@' + r.top[0].score.toFixed(2); if (sig && s !== sig) { ok = false; notes.push('連続実行で結果不一致'); } sig = s; }
     catch (e) { ok = false; notes.push('例外: ' + e.message); break; }
   }
   const lagA = Math.round(lag.max);
-  rec({ case: 'P03', workload: wl, requestedTrials: 3, completedTrials: ok ? 3 : null, elapsedMs: null, verdict: ok ? '連続3回完走・結果一致' : '不合格', notes: ['連続3回(通常モード探索)', ...notes].join(' / '), uiLagMaxMs: lagA, checksum: sig });
+  rec({ case: 'P03', workload: wl, requestedTrials: 3, completedTrials: ok ? 3 : null, elapsedMs: null, verdict: ok ? '連続3回完走・結果一致' : (cancelReq ? '中断(判定対象外)' : '不合格'), notes: ['連続3回(通常モード探索)', ...notes].join(' / '), uiLagMaxMs: lagA, checksum: sig });
   say(`P03a: 連続3回 ${ok ? 'OK' : 'NG'} UI遅延最大${lagA}ms`);
   if (cancelReq) return;
   // 重負荷を中断
@@ -188,13 +205,15 @@ async function runP05(c) {
   if (all.length < 20) throw new Error('小規模プールの候補が少なすぎる: ' + all.length);
   prog(0, 0, `P05 全列挙 ${all.length}候補`); const ef = evalFnPool(p, wl, rules), T0 = performance.now();
   const base = await ef(all, fx.enemies, c.p5trials, E.hash32(c.seed, 3)); const baseMs = performance.now() - T0;
-  if (cancelReq) return;
+  if (cancelReq || base.some(x => !x)) { rec({ case: 'P05', workload: wl, requestedTrials: all.length * 3 * c.p5trials, completedTrials: base.filter(x => x).length * 3 * c.p5trials, verdict: '中断(判定対象外)', notes: '全列挙の途中で中断' }); return; }
   const idx = all.map((t, i) => i).sort((a, b) => base[b].score - base[a].score), bk = (i) => E.teamKey(all[i]);
   const baseTop = idx.slice(0, 10), bestScore = base[idx[0]].score, baseScoreByKey = new Map(all.map((t, i) => [bk(i), base[i].score]));
   // 限定探索: 小規模プールから部分サンプリング
   const T1 = performance.now();
-  const r = await E.searchPipeline({ fixture: fx, enemies: fx.enemies, evalFn: ef, params: { nGen: 400, keep: 100, explore: 0.2, s1Trials: 16, s2Top: 10, s2Trials: 128, seed: c.seed, cons, pools: { gen: genIds, tac: tacIds } }, cancelled: () => cancelReq });
-  const limMs = performance.now() - T1;
+  const tally = { battles: 0 };
+  const r = await E.searchPipeline({ fixture: fx, enemies: fx.enemies, evalFn: countingEval(p, wl, rules, tally), params: { nGen: 400, keep: 100, explore: 0.2, s1Trials: 16, s2Top: 10, s2Trials: 128, seed: c.seed, cons, pools: { gen: genIds, tac: tacIds } }, cancelled: () => cancelReq });
+  const limMs = performance.now() - T1; r.complete = !cancelReq && tally.battles === r.counts.battles && r.top.length > 0;
+  if (!r.complete) { rec({ case: 'P05', workload: wl, verdict: '中断(判定対象外)', notes: '限定探索の途中で中断' }); return; }
   const evalSet = new Set(r.evaluated.map(E.teamKey)), topSet = new Set(r.top.map(t => E.teamKey(t.team)));
   const missedEval = baseTop.filter(i => !evalSet.has(bk(i))).length, recall = baseTop.filter(i => topSet.has(bk(i))).length;
   const pipeBestBase = baseScoreByKey.get(E.teamKey(r.top[0].team)), gap = 100 * (bestScore - pipeBestBase) / Math.max(bestScore, 1e-9);
@@ -207,20 +226,51 @@ async function runP05(c) {
 }
 
 /* ---------- P06 ---------- */
-let cspViol = 0; document.addEventListener('securitypolicyviolation', () => { cspViol++; });
+// 通信遮断の確認: ①CSPの存在 ②計算中の通信API呼出しを数える ③resourceタイミングを監視
+// ④通信を意図的に試行し「CSP違反イベント」で遮断を確認(オフラインや名前解決失敗と区別するため)。Workerでも同様。
+const viol = []; let probing = false, netAttempts = 0; const netLog = [], resSeen = [];
+const onViol = (e) => viol.push({ d: e.effectiveDirective || e.violatedDirective || '?', u: String(e.blockedURI || '').slice(0, 60) });
+document.addEventListener('securitypolicyviolation', onViol);
+(function hookNet() {
+  const cnt = (n) => { if (!probing) { netAttempts++; netLog.push(n); } };
+  try { const f = window.fetch; if (f) window.fetch = function () { cnt('fetch'); return f.apply(this, arguments); }; } catch (e) {}
+  try { const o = XMLHttpRequest.prototype.open; XMLHttpRequest.prototype.open = function () { cnt('xhr'); return o.apply(this, arguments); }; } catch (e) {}
+  try { if (window.WebSocket) window.WebSocket = new Proxy(window.WebSocket, { construct(t, a) { cnt('websocket'); return Reflect.construct(t, a); } }); } catch (e) {}
+  try { if (navigator.sendBeacon) { const b = navigator.sendBeacon.bind(navigator); navigator.sendBeacon = function () { cnt('beacon'); return b.apply(null, arguments); }; } } catch (e) {}
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!probing) resSeen.push(e.name.slice(0, 60)); }).observe({ type: 'resource' }); } catch (e) {}
+})();
 const resCount = () => performance.getEntriesByType('resource').length;
+const PU = 'https://example.invalid/ping';
+async function probeMain() {
+  probing = true; const out = {};
+  const run = async (name, fn) => { const b = viol.length; try { await fn(); } catch (e) {} await new Promise(r => setTimeout(r, 100)); out[name] = viol.length > b ? viol[viol.length - 1].d : false; };
+  await run('fetch', () => fetch(PU, { mode: 'no-cors' }));
+  await run('xhr', () => new Promise(r => { try { const x = new XMLHttpRequest(); x.onerror = x.onload = () => r(); x.open('GET', PU); x.send(); } catch (e) { r(); } }));
+  await run('websocket', () => new Promise(r => { try { const w = new WebSocket('wss://example.invalid/'); w.onerror = w.onclose = () => r(); } catch (e) { r(); } setTimeout(r, 800); }));
+  await run('beacon', () => { navigator.sendBeacon(PU, 'x'); });
+  await run('image', () => new Promise(r => { const i = new Image(); i.onerror = i.onload = () => r(); i.src = PU + '.png'; setTimeout(r, 800); }));
+  probing = false; return out;
+}
 async function runP06(c) {
-  const before = resCount(), v0 = cspViol, c2 = Object.assign({}, c, { wls: ['medium'], repeats: 1 });
-  const nOffline = !navigator.onLine;
-  let fetchBlocked = null; try { await fetch('https://example.invalid/ping', { mode: 'no-cors' }); fetchBlocked = false; } catch (e) { fetchBlocked = true; }
-  const v1 = cspViol; const p = await getPool(c.workers);
+  const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]'), csp = meta ? meta.content : '';
+  const cspOk = /connect-src 'none'/.test(csp) && /default-src 'none'/.test(csp);
+  const before = resCount(), n0 = netAttempts, rs0 = resSeen.length, v0 = viol.length, c2 = Object.assign({}, c, { wls: ['medium'], repeats: 1 });
+  const p = await getPool(c.workers);
   const x = await trialsPool(p, 'medium', 1000, c.seed, null); const r = await pipelineOnce(p, 'medium', Object.assign({}, c2, { mode: 'normal' }));
   const json = JSON.stringify(buildExport()); const blobOk = (new Blob([json])).size > 0;
-  const added = performance.getEntriesByType('resource').slice(before).map(e => e.name.slice(0, 60));
-  const ok = added.length === 0 && fetchBlocked && x.acc.n === 1000 && r.top.length > 0 && blobOk;
-  rec({ case: 'P06', workload: 'medium', requestedTrials: 1000, completedTrials: x.acc.n, verdict: ok ? '合格(計算中の通信0、fetchはCSPで遮断、JSON書出し可)' : '要確認', checksum: String(x.acc.cs),
-    notes: `新規resource=${added.length} fetch遮断=${fetchBlocked} CSP違反(意図した試行分を含む)=${cspViol - v0} 計算前の試行で${v1 - v0}件 / 起動時オフライン=${nOffline}。実機では機内モードでも再実行して確認すること`, addedResources: added });
-  say(`P06: 新規リソース${added.length}件, fetch遮断=${fetchBlocked}`);
+  await new Promise(r2 => setTimeout(r2, 150));
+  const addedRes = performance.getEntriesByType('resource').slice(before).map(e => e.name.slice(0, 60)).concat(resSeen.slice(rs0));
+  const computeAttempts = netAttempts - n0, computeViol = viol.length - v0;
+  const mainProbe = await probeMain();
+  let workerProbe = null; try { workerProbe = await p.call(0, 'netprobe', {}); } catch (e) { workerProbe = { error: String(e.message || e) }; }
+  const mainOk = Object.values(mainProbe).every(v => v), workerOk = !!(workerProbe && workerProbe.res && Object.values(workerProbe.res).every(v => v));
+  const computeOk = computeAttempts === 0 && addedRes.length === 0 && computeViol === 0 && x.acc.n === 1000 && r.complete && blobOk;
+  const ok = cspOk && computeOk && mainOk && workerOk;
+  rec({ case: 'P06', workload: 'medium', requestedTrials: 1000, completedTrials: x.acc.n, checksum: String(x.acc.cs),
+    verdict: ok ? '合格(CSP有・計算中の通信0・全プローブがCSPで遮断確認・JSON書出し可)' : '要確認(下記notes参照)',
+    notes: `CSP有=${cspOk} / 計算中: 通信API呼出し${computeAttempts}件・新規resource${addedRes.length}件・CSP違反${computeViol}件 / プローブ遮断(main)=${JSON.stringify(mainProbe)} (worker)=${JSON.stringify(workerProbe)} / 起動時オンライン=${navigator.onLine}。遮断はCSP違反イベントで確認(オフライン・DNS失敗では成立しない)。Workerでイベント非対応の端末では worker側がfalseとなり「要確認」。実機では機内モードでも再実行すること`,
+    net: { cspOk, csp, computeAttempts, addedResources: addedRes, netLog, mainProbe, workerProbe } });
+  say(`P06: ${ok ? '合格' : '要確認'} 計算中通信${computeAttempts}件 main遮断=${mainOk} worker遮断=${workerOk}`);
 }
 
 /* ---------- 単体テスト ---------- */
@@ -239,18 +289,21 @@ try { if (sessionStorage.getItem('sb-running')) reloadFlag = true; } catch (e) {
 async function start(name) {
   if (running) return; running = true; cancelReq = false; setBusy(true);
   try { sessionStorage.setItem('sb-running', name); } catch (e) {}
-  const c = cfg(); lag.max = 0;
-  try { say(`開始 ${name} (workers=${c.workers}, seed=${c.seed})`); await CASES[name](c); }
+  const c = cfg(); lag.max = 0; const n0 = records.length;
+  try { say(`開始 ${name} (workers=${c.workers}, seed=${c.seed})`); await CASES[name](c); if (cancelReq && records.length === n0) rec({ case: name, verdict: '中断(判定対象外)', notes: '結果が出る前に中断。性能値なし' }); }
   catch (e) { say('エラー: ' + (e && e.message || e)); rec({ case: name, verdict: 'エラー', notes: String(e && e.stack || e) }); }
   try { sessionStorage.removeItem('sb-running'); } catch (e) {}
   running = false; setBusy(false); prog(0, 0, cancelReq ? '中断しました' : '完了'); cancelReq = false;
 }
 async function runAll() {
-  if (running) return; await start('UNIT');
-  for (const n of ['P01', 'P02', 'P04', 'P05', 'P03', 'P06']) { if (cancelReq) break; await start(n); }
+  if (running || allMode) return; abortAll = false; allMode = true; setBusy(true);
+  try {
+    await start('UNIT');
+    for (const n of ['P01', 'P02', 'P04', 'P05', 'P03', 'P06']) { if (abortAll) { say('全部実行を中断: ' + n + ' 以降は実行しません'); break; } await start(n); }
+  } finally { allMode = false; setBusy(false); }
 }
-function setBusy(b) { document.querySelectorAll('button.run').forEach(x => x.disabled = b); $('cancel').disabled = !b; }
-function cancel() { cancelReq = true; if (pool) pool.cancel(); say('中断要求'); }
+function setBusy(b) { const x = b || allMode; document.querySelectorAll('button.run').forEach(e => e.disabled = x); $('cancel').disabled = !x; }
+function cancel() { abortAll = true; cancelReq = true; if (pool) pool.cancel(); say('中断要求'); }
 
 /* ---------- 結果表示・書出し ---------- */
 function buildExport() { return { meta: { engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION, note: '合成データによる性能検証。実ゲームの再現精度の検証結果ではない', exportedAt: new Date().toISOString() }, device: deviceInfo(), records, parameterLedger: E.LEDGER, defaultRules: E.DEFAULT_RULES }; }
