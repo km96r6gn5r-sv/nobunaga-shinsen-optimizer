@@ -1,0 +1,11 @@
+{
+  "note": "検証ラボ(主スレッド実行・30msごとにyield)での探索時間。合成データによる参考値。監督のiPhone実機(Safari)・2026-11-29。履歴コピーの要約を転記",
+  "device": {"device": "iPhone17", "browser": "Safari 26.6.3", "os": "iPhone OS 18.7(UA表記)", "cores": 4, "charging": "非充電", "lowPower": "低電力オフ", "secure": true, "online": true},
+  "seed": 42,
+  "medians": [
+    {"method": "baseline", "budget": 8640, "battles": 8640, "msList": [136, 157, 167], "medianMs": 157, "top1": 97.2, "top10Mean": 93.48},
+    {"method": "halving+light+mut+final", "budget": 25920, "battles": 25896, "msList": [418, 417, 421], "medianMs": 418, "top1": 97.8, "top10Mean": 95.87},
+    {"method": "halving+light+mut+final", "budget": 86400, "battles": 86400, "msList": [1391, 1390, 1391], "medianMs": 1391, "top1": 97.6, "top10Mean": 96.54}
+  ],
+  "formulaStatus": "未検証の式を含む（検証済み0/22）"
+}
