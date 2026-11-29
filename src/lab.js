@@ -24,8 +24,9 @@ function loadRegistry(reg) {
   if (v.ok) {
     const trusted = $('assumed').checked ? ['official', 'verified', 'measured', 'assumption', 'unverified'] : R.TRUSTED;
     info = R.toFixture(reg, { trusted }); const c = info.coverage, fx = info.fixture;
-    fx.enemies = fx.generals.length >= 9 ? E.genCandidates(fx, 3, 999, { costLimit: fx.costLimit }) : [];
+    fx.enemies = E.genCandidates(fx, 3, 999, { costLimit: fx.costLimit }); // 所持不足なら空(無限ループしない)
     html += `<p>採用: 武将${c.generalsIncluded.length}／戦法${c.tacticsIncluded.length}　除外: 武将${c.generalsExcluded.length}／戦法${c.tacticsExcluded.length}　敵編成(探索用): ${fx.enemies.length}</p>`;
+    if (!c.feasibility.ok) html += `<p class="ng">探索できません: ${esc(c.feasibility.reason)}（武将${c.feasibility.generals}名・追加戦法${c.feasibility.tactics}種）</p>`;
     if (c.notice.length) html += '<ul class="ng">' + c.notice.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>';
     if (c.tacticsExcluded.length) html += '<details><summary>除外された戦法(理由つき)</summary><ul>' + c.tacticsExcluded.slice(0, 80).map(x => `<li>${esc(x.name)}(${esc(x.id)}): ${esc(x.reason)}</li>`).join('') + '</ul></details>';
   } else info = null;
@@ -39,16 +40,21 @@ $('regTemplate').onclick = () => { $('regText').value = JSON.stringify({ schemaV
 
 /* 3. 戦報比較 */
 function renderCompare(c, battle) {
-  let h = `<p>実戦報 ${c.realReports}件／全${c.reports}件　除外(clean=false): ${c.excluded.notClean}</p><table><tr><th>式</th><th>n(実/合成)</th><th>加重絶対誤差</th><th>偏り</th><th>平均絶対%誤差</th><th>状態</th></tr>`;
-  for (const k in c.models) { const m = c.models[k]; h += `<tr><td>${esc(m.label)}</td><td>${m.nReal}/${m.nSynthetic}</td><td>${pct(m.wAbsErr)}</td><td>${pct(m.bias)}</td><td>${pct(m.mape)}</td><td>${esc(m.status)}</td></tr>`; }
-  h += '</table><p class="small">加重絶対誤差=Σ|予測−観測|/Σ観測。目標10%以下・実戦報30件以上。ゲート通過でも台帳は自動更新されず、監督の承認で「検証済み」にします。</p>';
+  const rj = c.rejected, ind = c.independent;
+  let h = `<p><b>昇格判定に使う戦報</b>: 独立した実戦報 ${c.accepted}件（編成群${ind.groups}・検証群${ind.validationReports}件／学習群${ind.trainReports}件）<br>除外: 合成 ${rj.synthetic}件・検証エラー ${rj.invalid}件・重複 ${rj.duplicate}件　非clean観測: ${c.excluded.notClean}件</p>`;
+  const det = [...c.rejectedDetail.invalid.map(x => `${esc(x.id)}: ${esc(x.errors.join(' / '))}`), ...c.rejectedDetail.duplicate.map(x => `${esc(x.id)}: 重複(${esc(x.reason)})`)];
+  if (det.length) h += '<details><summary>除外の内訳</summary><ul>' + det.slice(0, 30).map(x => '<li>' + x + '</li>').join('') + '</ul></details>';
+  h += `<table><tr><th>式</th><th>検証群 n</th><th>加重絶対誤差</th><th>偏り</th><th>平均絶対%誤差</th><th>状態</th></tr>`;
+  for (const k in c.models) { const m = c.models[k]; h += `<tr><td>${esc(m.label)}</td><td>${m.n}</td><td>${pct(m.wAbsErr)}</td><td>${pct(m.bias)}</td><td>${pct(m.mape)}</td><td>${esc(m.status)}</td></tr>`; }
+  h += '</table><p class="small">判定は「合成でなく・検証を通り・重複しない独立した実戦報」の検証群のみ。条件: 検証群30件以上・5戦報以上・3編成群以上・加重絶対誤差10%以下。ゲート通過でも台帳は自動更新されず、監督の承認で「検証済み」にします。</p>';
+  const st = Object.values(c.selfTest).filter(x => x.n);
+  if (st.length) h += '<p><b>合成戦報の自己整合（動作確認・昇格判定には使われません）</b></p><table><tr><th>式</th><th>n</th><th>加重絶対誤差</th></tr>' + st.map(x => `<tr><td>${esc(x.label)}</td><td>${x.n}</td><td>${pct(x.wAbsErr)}</td></tr>`).join('') + '</table>';
   if (battle && battle.length) h += '<b>戦闘全体の比較</b><ul>' + battle.map(b => b.comparable ? `<li>観測の勝者 ${b.observedWinner}（シミュ上の確率 ${pct(b.observedWinnerSimProb)}）／最終兵力が90%区間内: ${b.insideCount}/6</li>` : `<li class="ng">比較不可: ${esc(b.reason)}</li>`).join('') + '</ul>';
   return h;
 }
 function runCompare(reports) {
-  const bad = []; reports.forEach((r, i) => { const v = P.validateReport(r); if (!v.ok) bad.push(`報告${i}: ` + v.errors.slice(0, 4).join(' / ')); });
-  if (bad.length) { note('cmpout', '<b>戦報の検証エラー</b><ul class="ng">' + bad.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>', 'bad'); return; }
-  const c = P.compareEvents(reports), battle = reports.filter(r => r.sides && r.result).map(r => P.compareBattle(r, info, {}, 300));
+  if (!reports.length) { note('cmpout', '戦報がありません', 'bad'); return; }
+  const c = P.compareEvents(reports), battle = reports.filter(r => r.sides && r.result && !P.isSyntheticOrigin(r)).map(r => P.compareBattle(r, info, {}, 300));
   note('cmpout', renderCompare(c, battle) + `<p class="small">${esc(E.formulaStatus().banner)}</p>`);
 }
 $('cmpRun').onclick = () => { try { const j = parse($('cmpText').value); runCompare(Array.isArray(j) ? j : [j]); } catch (e) { note('cmpout', esc(e.message), 'bad'); } };
@@ -95,16 +101,16 @@ function showResult(r, ms, fx, method) {
 }
 const busy = (b) => { document.querySelectorAll('button.run').forEach(x => x.disabled = b); $('srCancel').disabled = !b; };
 $('srRun').onclick = async () => {
-  const fx = currentFixture(); if (info && fx.enemies.length < 3) { note('srout', '敵編成を作るには武将9名以上が必要です', 'bad'); return; }
+  const fx = currentFixture(), fe = E.feasibility(fx, { costLimit: fx.costLimit }); if (!fe.ok || !fx.enemies.length) { note('srout', '探索できません: ' + esc(fe.ok ? '比較相手の敵編成を作れません' : fe.reason), 'bad'); return; }
   cancelReq = false; busy(true); note('srout', '探索中…');
-  try { const m = baseName($('srMethod').value), { r, ms } = await execSearch(m, +$('srBudget').value, +$('srSeed').value | 0, fx); showResult(r, ms, fx, m); } catch (e) { note('srout', esc(e.message), 'bad'); }
+  try { const m = baseName($('srMethod').value), { r, ms } = await execSearch(m, +$('srBudget').value, +$('srSeed').value | 0, fx); if (r.error) note('srout', '探索できません: ' + esc(r.reason || r.error), 'bad'); else showResult(r, ms, fx, m); } catch (e) { note('srout', esc(e.message), 'bad'); }
   busy(false);
 };
 // 自動測定: 条件ごとに reps 回(既定3)。終わったら履歴をコピー
 const AUTO = [['baseline', 8640], ['halving+light+mut+final', 25920], ['halving+light+mut+final', 86400]];
 async function autoBench(opts) {
   opts = Object.assign({ reps: 3, conds: AUTO, seed: 42, copy: true }, opts); const fx = currentFixture();
-  if (info && fx.enemies.length < 3) { note('srout', '敵編成を作るには武将9名以上が必要です', 'bad'); return; }
+  const fe = E.feasibility(fx, { costLimit: fx.costLimit }); if (!fe.ok || !fx.enemies.length) { note('srout', '探索できません: ' + esc(fe.ok ? '比較相手の敵編成を作れません' : fe.reason), 'bad'); return; }
   cancelReq = false; busy(true); const total = opts.conds.length * opts.reps; let n = 0;
   try {
     await execSearch('baseline', 8640, opts.seed + 1000, fx).then(() => hist.pop()) // ウォームアップ(履歴には残さない)

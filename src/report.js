@@ -5,7 +5,7 @@
 (function (G) {
 'use strict';
 const E = G.ShinsenEngine || require('./engine.js');
-const SCHEMA = 'report-0.1', GATE = { wAbsErr: 0.10, minN: 30 };
+const SCHEMA = 'report-0.1', GATE = { wAbsErr: 0.10, minN: 30, minReports: 5, minGroups: 3, validationRatio: 0.3 };
 const KINDS = { normal: 0, phys: 1, strat: 2 };
 const isNum = (x) => typeof x === 'number' && isFinite(x);
 
@@ -43,37 +43,76 @@ function add(a, p, o, key) {
 }
 const fin = (a) => ({ n: a.n, wAbsErr: a.obs ? a.abs / a.obs : null, bias: a.obs ? a.signed / a.obs : null, mape: a.n ? a.ape / a.n : null });
 
-// reports: validateReport済みの配列。cleanな観測のみ比較する(非cleanは件数のみ)
-function compareEvents(reports, opts) {
-  opts = Object.assign({ gate: GATE }, opts);
-  const out = { models: {}, excluded: { notClean: 0 }, reports: reports.length, realReports: reports.filter(r => !r.synthetic).length };
-  for (const m of MODELS) {
-    const rules = E.makeRules(m.rules), a = agg(); let nSynth = 0;
-    for (const r of reports) for (const e of r.events || []) {
-      if (!m.kinds.includes(e.kind)) continue;
-      if (!e.clean) { if (m.id === 'A') out.excluded.notClean++; continue; }
-      const p = E.predictDamage({ atk: e.atk, def: e.def, int: e.int, dstInt: e.dstInt, troops: e.troops, srcType: e.atkType, dstType: e.dstType, kind: KINDS[e.kind], coef: e.coef == null ? 1 : e.coef }, rules);
-      add(a, p, e.value, e.kind + '|' + band(e.troops)); if (r.synthetic) nSynth++;
-    }
-    const f = fin(a), realN = a.n - nSynth;
-    let status;
-    if (a.n === 0) status = 'データなし';
-    else if (realN === 0) status = '合成データのみ(自己整合の確認。検証済みへの昇格は不可)';
-    else if (realN < opts.gate.minN) status = `標本不足(実戦報${realN}件 < ${opts.gate.minN})`;
-    else status = f.wAbsErr <= opts.gate.wAbsErr ? `ゲート通過(加重絶対誤差${(f.wAbsErr * 100).toFixed(1)}% ≤ ${opts.gate.wAbsErr * 100}%)→検証済み昇格を提案(監督承認が必要)` : `ゲート未達(${(f.wAbsErr * 100).toFixed(1)}% > ${opts.gate.wAbsErr * 100}%)`;
-    out.models[m.id] = Object.assign({ label: m.label, ledger: m.ledger, nReal: realN, nSynthetic: nSynth, status, byGroup: Object.fromEntries(Object.entries(a.by).map(([k, v]) => [k, fin(v)])) }, f);
-    out.models[m.id].proposeVerified = realN >= opts.gate.minN && f.wAbsErr != null && f.wAbsErr <= opts.gate.wAbsErr;
-  }
+/* ---------- 戦報の選別(昇格判定の入口) ----------
+ * 昇格判定に使えるのは「合成でなく・検証を通り・重複しない」戦報だけ。
+ * ・合成: synthetic が false 以外、id/出典/版/備考に合成の印があるものは、フラグを偽装していても除外
+ * ・重複: 同じid・同じbattleId・同一内容(指紋)・イベントの8割以上が既出の戦報は、同じ戦闘の再提出として除外 */
+const SYN_RE = /synthetic|合成|テスト用|self-?test/i;
+function isSyntheticOrigin(r) {
+  if (!r || r.synthetic !== false) return true;
+  const s = r.source || {};
+  return SYN_RE.test(String(r.id || '')) || SYN_RE.test(String(s.gameVersion || '')) || SYN_RE.test(String(s.region || '')) || SYN_RE.test(String(s.season || '')) || SYN_RE.test(String(s.note || '')) || SYN_RE.test(String(s.origin || ''));
+}
+const evKey = (e) => [e.kind, e.atk, e.def, e.int == null ? '' : e.int, e.dstInt == null ? '' : e.dstInt, e.troops, e.atkType, e.dstType, e.coef == null ? 1 : e.coef, e.value].join(',');
+function hashStr(t) { let a = 7, b = 13; for (let i = 0; i < t.length; i++) { a = E.hash32(a, t.charCodeAt(i)); b = E.hash32(b ^ 0x5bd1e995, t.charCodeAt(i) + i); } return a.toString(16) + b.toString(16); }
+function fingerprint(r) { return hashStr((r.events || []).map(evKey).sort().join(';')); }
+function screenReports(reports) {
+  const out = { accepted: [], synthetic: [], invalid: [], duplicate: [] }, ids = new Set(), bids = new Set(), fps = new Map(), evSeen = new Set();
+  reports.forEach((r, i) => {
+    const id = (r && r.id) || `#${i}`;
+    if (isSyntheticOrigin(r)) { out.synthetic.push({ id }); return; }
+    const v = validateReport(r); if (!v.ok) { out.invalid.push({ id, errors: v.errors.slice(0, 3) }); return; }
+    const evs = r.events || [], keys = evs.map(evKey), bid = r.source && r.source.battleId, fp = fingerprint(r);
+    let why = null;
+    if (r.id != null && ids.has(r.id)) why = '同じid';
+    else if (bid != null && bids.has(bid)) why = '同じbattleId';
+    else if (fps.has(fp)) why = `内容が同一(${fps.get(fp)})`;
+    else if (keys.length >= 5 && keys.filter(k => evSeen.has(k)).length / keys.length >= 0.8) why = 'イベントの8割以上が既出(同じ戦闘の再提出)';
+    if (why) { out.duplicate.push({ id, reason: why }); return; }
+    if (r.id != null) ids.add(r.id); if (bid != null) bids.add(bid); fps.set(fp, id); keys.forEach(k => evSeen.add(k)); out.accepted.push(r);
+  });
   return out;
 }
+const groupOf = (r) => r.groupKey || ((r.sides || []).length ? JSON.stringify(r.sides.map(s => (s.units || []).map(u => u.name).sort())) : String(r.id));
 // 学習用/検証用の分割: 同じ編成(groupKey)の近似重複を別群に分けない
 function splitReports(reports, validationRatio, seed) {
   const tr = [], va = [];
-  for (const r of reports) {
-    const key = r.groupKey || JSON.stringify((r.sides || []).map(s => (s.units || []).map(u => u.name).sort()));
-    (E.hash32(seed || 1, [...key].reduce((h, c) => E.hash32(h, c.charCodeAt(0)), 7)) / 4294967296 < (validationRatio || 0.3) ? va : tr).push(r);
-  }
+  for (const r of reports) (E.hash32(seed || 1, [...groupOf(r)].reduce((h, c) => E.hash32(h, c.charCodeAt(0)), 7)) / 4294967296 < (validationRatio == null ? 0.3 : validationRatio) ? va : tr).push(r);
   return { train: tr, validation: va };
+}
+function statsFor(reports, m) {
+  const rules = E.makeRules(m.rules), a = agg(); let notClean = 0;
+  for (const r of reports) for (const e of r.events || []) {
+    if (!m.kinds.includes(e.kind)) continue;
+    if (!e.clean) { notClean++; continue; }
+    const p = E.predictDamage({ atk: e.atk, def: e.def, int: e.int, dstInt: e.dstInt, troops: e.troops, srcType: e.atkType, dstType: e.dstType, kind: KINDS[e.kind], coef: e.coef == null ? 1 : e.coef }, rules);
+    add(a, p, e.value, e.kind + '|' + band(e.troops));
+  }
+  return Object.assign({ notClean, byGroup: Object.fromEntries(Object.entries(a.by).map(([k, v]) => [k, fin(v)])) }, fin(a));
+}
+/* 比較。式の検証(昇格判定)は 実戦報のみ・重複除外・検証群のみ で行い、合成戦報は selfTest(動作確認)として別に出す。
+ * gate: 検証群で n>=30 かつ 独立した戦報>=5 かつ 編成群>=3 かつ 加重絶対誤差<=10% → 昇格を「提案」(確定は監督承認) */
+function compareEvents(reports, opts) {
+  opts = Object.assign({ gate: GATE, seed: 1 }, opts); const G_ = Object.assign({}, GATE, opts.gate);
+  const sc = screenReports(reports), real = sc.accepted, sp = splitReports(real, G_.validationRatio, opts.seed);
+  const synth = []; { const seenS = new Set(); for (const r of reports) if (isSyntheticOrigin(r) && (r.events || []).length) { const k = (r.id || '') + fingerprint(r); if (!seenS.has(k)) { seenS.add(k); synth.push(r); } } }
+  const out = { reports: reports.length, accepted: real.length, rejected: { synthetic: sc.synthetic.length, invalid: sc.invalid.length, duplicate: sc.duplicate.length }, rejectedDetail: { invalid: sc.invalid, duplicate: sc.duplicate },
+    independent: { reports: real.length, groups: new Set(real.map(groupOf)).size, validationReports: sp.validation.length, trainReports: sp.train.length }, models: {}, selfTest: {}, gate: G_ };
+  out.realReports = real.length; out.excluded = { notClean: 0 };
+  for (const m of MODELS) {
+    const val = statsFor(sp.validation, m), all = statsFor(real, m), st = statsFor(synth, m);
+    if (m.id === 'A') out.excluded.notClean = all.notClean;
+    const vGroups = new Set(sp.validation.map(groupOf)).size;
+    let status;
+    if (!real.length) status = synth.length ? '実戦報なし(合成戦報は動作確認のみ。検証済みへの昇格は不可)' : '戦報なし';
+    else if (!val.n) status = `検証群が空(独立した戦報${real.length}件・編成群${out.independent.groups}。検証群には全体の約${G_.validationRatio * 100}%が回ります)`;
+    else if (val.n < G_.minN || sp.validation.length < G_.minReports || vGroups < G_.minGroups) status = `標本不足(検証群: ${val.n}件/${sp.validation.length}戦報/${vGroups}編成群。必要: ${G_.minN}件・${G_.minReports}戦報・${G_.minGroups}編成群)`;
+    else status = val.wAbsErr <= G_.wAbsErr ? `ゲート通過(検証群の加重絶対誤差${(val.wAbsErr * 100).toFixed(1)}% ≤ ${G_.wAbsErr * 100}%)→検証済み昇格を提案(監督承認が必要)` : `ゲート未達(検証群${(val.wAbsErr * 100).toFixed(1)}% > ${G_.wAbsErr * 100}%)`;
+    out.models[m.id] = Object.assign({ label: m.label, ledger: m.ledger, nReal: val.n, nSynthetic: 0, status, overall: all, nValidation: val.n, validationReports: sp.validation.length, validationGroups: vGroups }, val);
+    out.models[m.id].proposeVerified = !!val.n && val.n >= G_.minN && sp.validation.length >= G_.minReports && vGroups >= G_.minGroups && val.wAbsErr != null && val.wAbsErr <= G_.wAbsErr;
+    out.selfTest[m.id] = { label: m.label, n: st.n, wAbsErr: st.wAbsErr, bias: st.bias, mape: st.mape, note: '合成戦報の自己整合(動作確認)。昇格判定には使われません' };
+  }
+  return out;
 }
 
 // 戦闘全体の比較。reg変換済みの戦法定義(fixtureInfo.fixture.tactics)を名前/IDで解決。未解決の戦法があれば比較不可
@@ -118,7 +157,7 @@ function makeSyntheticEvents(n, seed, modelRules) {
   }
   return { schemaVersion: SCHEMA, id: 'synthetic-' + seed, synthetic: true, source: { region: '合成', season: '合成', gameVersion: 'synthetic', collectedAt: '2026-11-29', note: '自己整合テスト用。実ゲームの戦報ではありません' }, events: ev };
 }
-const API = { SCHEMA, GATE, MODELS, validateReport, compareEvents, splitReports, reportToSim, compareBattle, makeSyntheticEvents };
+const API = { SCHEMA, GATE, MODELS, validateReport, isSyntheticOrigin, screenReports, fingerprint, compareEvents, splitReports, reportToSim, compareBattle, makeSyntheticEvents };
 G.ShinsenReport = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

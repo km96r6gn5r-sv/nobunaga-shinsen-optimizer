@@ -20,6 +20,9 @@ const FX = {
   unsup: { req: [], num: [] },
 };
 const isNum = (x) => typeof x === 'number' && isFinite(x);
+const TG_OK = { phys: ['e1', 'e2', 'e3'], strat: ['e1', 'e2', 'e3'], state: ['e1', 'e2', 'e3'], heal: ['self', 'a1', 'aAll'], rest: ['self', 'a1', 'aAll'] }; // 攻撃・状態異常は敵、回復は味方
+const PASSIVE_OK = ['buff', 'rate', 'unsup']; // 開戦前に発動する戦法が持てる効果
+const verifiedOk = (o) => o && o.verification && o.verification.approvedBy && o.verification.approvedAt && Array.isArray(o.verification.reportIds) && o.verification.reportIds.length >= 1;
 
 function validate(reg) {
   const errors = [], warns = [], err = (m) => errors.push(m), warn = (m) => warns.push(m);
@@ -45,7 +48,7 @@ function validate(reg) {
     if (t.allowedTypes != null && !(Array.isArray(t.allowedTypes) && t.allowedTypes.every(x => [0, 1, 2, 3].includes(x)))) err(`${w}: allowedTypes は兵種番号(0足軽/1騎兵/2弓兵/3鉄砲)の配列`);
     if (!Array.isArray(t.fx)) err(`${w}: fx(効果列)は配列`);
     else {
-      if (!t.fx.length && t.status !== 'unsupported') warn(`${w}: 効果が空です。status を "unsupported" にしてください`);
+      if (!t.fx.length && t.status !== 'unsupported') err(`${w}: 効果が空です(効果なしの戦法は計算に入りません)。説明文を text に書き、unsup 効果と status:"unsupported" で登録してください`);
       t.fx.forEach((e, j) => {
         const d = FX[e && e.t]; const ww = `${w}.fx[${j}]`;
         if (!d) { err(`${ww}: 不明な効果 "${e && e.t}"(非対応効果は t:"unsup" と text で登録)`); return; }
@@ -53,11 +56,27 @@ function validate(reg) {
         for (const k of d.num) if (e[k] != null && !isNum(e[k])) err(`${ww}: ${k} は数値`);
         for (const g of d.any || []) if (!g.some(k => e[k] != null)) err(`${ww}: ${g.join(' または ')} が必要`);
         if (e.tg && !TARGETS.includes(e.tg)) err(`${ww}: tg は ${TARGETS.join('/')}`);
+        if (TG_OK[e.t] && e.tg && TARGETS.includes(e.tg) && !TG_OK[e.t].includes(e.tg)) err(`${ww}(${e.t}): 対象 ${e.tg} は不適切(${e.t}の対象は ${TG_OK[e.t].join('/')})`);
+        if (t.kind === 'passive' && !PASSIVE_OK.includes(e.t)) err(`${ww}: 開戦前に発動する戦法(passive)は ${PASSIVE_OK.join('/')} のみ(${e.t} は不可)`);
+        if ((e.t === 'phys' || e.t === 'strat' || e.t === 'heal' || e.t === 'rest') && isNum(e.c) && !(e.c > 0 && e.c <= 50)) err(`${ww}: 倍率/回復率 c は0より大きく50以下(現在${e.c})`);
+        if (e.turns != null && isNum(e.turns) && !(Number.isInteger(e.turns) && e.turns >= 1 && e.turns <= 99)) err(`${ww}: turns は1〜99の整数(現在${e.turns})`);
+        if (e.t === 'buff') {
+          if (e.a != null && ![0, 1, 2, 3, 4, 5].includes(e.a)) err(`${ww}: buff の a(0攻/1防/2知/3速/4与ダメ%/5被ダメ%)が不正(現在${e.a})`);
+          if (e.ref != null && (![0, 1, 2, 3].includes(e.ref) || !isNum(e.f) || e.f < 0 || e.f > 5)) err(`${ww}: ref は能力0〜3、f は0〜5の数値`);
+          if (e.v != null && isNum(e.v) && Math.abs(e.v) > ([4, 5].includes(e.a) ? 5 : 1000)) err(`${ww}: v の絶対値が大きすぎます(${e.v})`);
+        }
+        if (e.t === 'rate' && isNum(e.v) && Math.abs(e.v) > 1) err(`${ww}: 発動率変化 v は-1〜1`);
         if (e.t === 'state' && !STATES.includes(e.s)) err(`${ww}: s は ${STATES.join('/')}`);
         if (e.t === 'unsup' && !t.text) warn(`${ww}: 非対応効果には text(ゲーム内説明文)を記入してください`);
       });
     }
     if (t.tier === 'verified' && m.synthetic) err(`${w}: 合成データを verified にはできません`);
+    if (t.tier === 'verified' && !verifiedOk(t)) err(`${w}: verified には verification{approvedBy, approvedAt, reportIds[1件以上]}(監督の承認と根拠戦報)が必要。自己申告では採用できません`);
+    if (t.status === 'unsupported' && Array.isArray(t.fx) && t.fx.length && !t.fx.some(e => e && e.t === 'unsup')) warn(`${w}: status=unsupported ですが効果は計算可能な形です`);
+    if (Array.isArray(t.allowedTypes) && t.allowedTypes.length === 0) err(`${w}: allowedTypes が空(どの兵種でも使えない戦法)`);
+    if (t.cd != null && t.cd > 8) err(`${w}: cd が大きすぎます(最大8)`);
+    if (t.prep != null && t.kind === 'prep' && t.prep > 3) err(`${w}: prep が大きすぎます(最大3)`);
+    if (t.name && typeof t.name !== 'string') err(`${w}: name は文字列`);
     if (t.status && !['supported', 'unsupported'].includes(t.status)) err(`${w}: status は supported/unsupported`);
   });
   gen.forEach((g, i) => {
@@ -66,10 +85,12 @@ function validate(reg) {
     if (gids.has(g.id)) err(`${w}: id が重複しています`); gids.add(g.id);
     if (!g.name) err(`${w}: name がありません`);
     if (!TIERS.includes(g.tier)) err(`${w}: tier は ${TIERS.join('/')} のいずれか`);
+    if (g.tier === 'verified' && m.synthetic) err(`${w}: 合成データを verified にはできません`);
+    if (g.tier === 'verified' && !verifiedOk(g)) err(`${w}: verified には verification{approvedBy, approvedAt, reportIds[1件以上]}が必要`);
     if (g.tier !== 'unverified' && !g.source) err(`${w}: source(出典)がありません`);
     if (![0, 1, 2, 3].includes(g.type)) err(`${w}: type は 0足軽/1騎兵/2弓兵/3鉄砲`);
-    for (const k of ['atk', 'def', 'int', 'spd', 'troops']) if (!isNum(g[k]) || g[k] < 0) err(`${w}: ${k} は0以上の数値(シミュレーション時のレベル・配分後の実効値)`);
-    if (!Number.isInteger(g.cost) || g.cost < 0) err(`${w}: cost は0以上の整数`);
+    for (const k of ['atk', 'def', 'int', 'spd', 'troops']) if (!isNum(g[k]) || g[k] < 0 || g[k] > (k === 'troops' ? 1e6 : 1000)) err(`${w}: ${k} は0以上${k === 'troops' ? '1000000' : '1000'}以下の数値(シミュレーション時のレベル・配分後の実効値)`);
+    if (!Number.isInteger(g.cost) || g.cost < 0 || g.cost > 20) err(`${w}: cost は0〜20の整数`);
     if (g.innate == null || !tids.has(g.innate)) err(`${w}: innate(固有戦法ID)が tactics に存在しません`);
     else { const it = tac.find(t => t.id === g.innate); if (it && it.kind === 'passive' && false) warn(''); }
   });
@@ -91,7 +112,7 @@ function toFixture(reg, opts) {
   }
   const gens = []; const gmap = new Map(); const tmap = new Map(); const tactics = [];
   const addT = (t, innateOnly) => { // 内部IDは0からの連番(エンジンの配列添字)。元IDは extId に保持
-    if (tmap.has(t.id)) return tmap.get(t.id);
+    if (tmap.has(t.id)) { if (!innateOnly) tactics[tmap.get(t.id)].innateOnly = false; return tmap.get(t.id); }
     const id = tactics.length; tmap.set(t.id, id);
     tactics.push({ id, extId: t.id, name: t.name, kind: KINDS[t.kind], rate: t.kind === 'passive' ? 1 : t.rate, prep: t.prep || 0, cd: t.cd || 0,
       allowed: (t.allowedTypes || [0, 1, 2, 3]).reduce((m, x) => m | (1 << x), 0), fx: JSON.parse(JSON.stringify(t.fx)), val: 0, innateOnly: !!innateOnly, tier: t.tier });
@@ -101,7 +122,7 @@ function toFixture(reg, opts) {
   for (const g of reg.generals) {
     if (!okT.has(g.innate)) { coverage.generalsExcluded.push({ id: g.id, name: g.name, reason: `固有戦法 ${g.innate} を採用できない` }); continue; }
     gmap.set(g.id, gens.length); coverage.generalsIncluded.push(g.id);
-    gens.push({ id: gens.length, extId: g.id, name: g.name, type: g.type, atk: g.atk, def: g.def, int: g.int, spd: g.spd, troops: g.troops, cost: g.cost, innate: addT(okT.get(g.innate), true) });
+    gens.push({ id: gens.length, extId: g.id, name: g.name, type: g.type, atk: g.atk, def: g.def, int: g.int, spd: g.spd, troops: g.troops, cost: g.cost, innate: addT(okT.get(g.innate), !okT.get(g.innate).extra) });
   }
   for (const t of okT.values()) if (!innateIds.has(t.id) || t.extra) addT(t, false);
   for (const t of tactics) { // 簡易採点用の値(効果種別の重みのみ。実データの強さの断定ではない)
@@ -109,6 +130,8 @@ function toFixture(reg, opts) {
     t.val = val * (t.kind === 0 ? 1 : t.rate);
   }
   const fx = { version: 'registry-' + (reg.meta.gameVersion || '?'), workload: 'registry', generals: gens, tactics, enemies: [], costLimit: opts.costLimit || 9, meta: reg.meta, coverage };
+  coverage.feasibility = E.feasibility(fx, { costLimit: fx.costLimit });
+  if (!coverage.feasibility.ok) coverage.notice.push('探索できません: ' + coverage.feasibility.reason);
   if (reg.meta.synthetic) coverage.notice.push('合成データ: 実ゲームの結果ではありません');
   if (coverage.assumedIncluded.length) coverage.notice.push(`第三者実測(未検証)の戦法を${coverage.assumedIncluded.length}件含む`);
   if (coverage.tacticsExcluded.length) coverage.notice.push(`除外された戦法が${coverage.tacticsExcluded.length}件あり、探索結果はそれらを考慮していません`);

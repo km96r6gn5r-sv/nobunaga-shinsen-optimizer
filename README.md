@@ -18,5 +18,5 @@
 - `src/registry.js`（登録基盤）、`src/report.js`（戦報比較）、`src/search2.js`（探索方式の比較）。
 - 基準: ブランチ `baseline-bench-v0.1`（コミット 8c0b663、ローカルタグ `bench-v0.1-baseline`）。`node tests/baseline-regression.js` で現行エンジンが基準と同一の結果を出すことを確認。
 - `data/` … 登録のひな形・合成サンプル・手引き。`results/phase1/` … 探索方式の比較実験（`tools/experiment.js`）。
-- テスト: `node tests/run.js`, `node tests/baseline-regression.js`, `node tests/phase1.js`, `node tests/browser-lab.js`
+- テスト: `node tests/run.js`, `node tests/baseline-regression.js`, `node tests/phase1.js`, `node tests/phase1b.js`(再発防止), `node tests/browser-lab.js`
 - 報告書: `REPORT-phase1.md`

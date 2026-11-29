@@ -14,9 +14,15 @@ const { chromium } = require('playwright'); const path = require('path');
   await pg.fill('#regText', '{壊れたjson'); await pg.click('#regCheck');
   chk('壊れたJSONの案内', /JSONとして読めません/.test(await pg.textContent('#regout')));
   await pg.selectOption('#cmpModel', 'B'); await pg.click('#cmpSynth'); t = await pg.textContent('#cmpout');
-  chk('戦報比較: 合成Bの戦報でB誤差が小さく昇格不可', /合成データのみ/.test(t) && /2\.\d%/.test(t), t.replace(/\s+/g, ' ').slice(0, 160));
+  chk('戦報比較: 合成戦報は除外され、自己整合は別掲(昇格判定に使われない)', /除外: 合成 1件/.test(t) && /実戦報なし/.test(t) && /昇格判定には使われません/.test(t) && /2\.\d%/.test(t), t.replace(/\s+/g, ' ').slice(0, 200));
   await pg.fill('#cmpText', JSON.stringify({ schemaVersion: 'report-0.1', synthetic: false, source: { region: 'x' }, events: [] })); await pg.click('#cmpRun');
-  chk('同意なしの実戦報を拒否', /consent/.test(await pg.textContent('#cmpout')));
+  chk('同意なしの実戦報は検証エラーとして除外', /検証エラー 1件/.test(await pg.textContent('#cmpout')));
+  const dupR = JSON.stringify([1, 2, 3].map(() => ({ schemaVersion: 'report-0.1', id: 'rr', synthetic: false, source: { region: '日本', season: 'S1', gameVersion: '1', collectedAt: '2026-11-29', consent: true, anonymized: true }, events: [{ kind: 'normal', atk: 80, def: 70, troops: 5000, atkType: 0, dstType: 1, value: 300, clean: true }] })));
+  await pg.fill('#cmpText', dupR); await pg.click('#cmpRun'); t = await pg.textContent('#cmpout'); chk('重複した実戦報は1件だけ採用', /独立した実戦報 1件/.test(t) && /重複 2件/.test(t));
+  // 所持不足(武将2名)の登録データ: 探索を押しても固まらず、理由が表示される
+  await pg.evaluate(() => { const r = ShinsenRegistry.fromSyntheticFixture(ShinsenEngine.makeFixture('light'), 'tiny'); r.generals = r.generals.slice(0, 2); const k = new Set(r.generals.map(g => g.innate)); r.tactics = r.tactics.filter(t => k.has(t.id) || t.id >= 30); document.getElementById('assumed').checked = true; document.getElementById('regText').value = JSON.stringify(r); });
+  await pg.click('#regCheck'); t = await pg.textContent('#regout'); chk('所持不足の登録: 取り込み時に「探索できません」と理由を表示', /探索できません: 武将が足りません/.test(t), t.slice(0, 80));
+  await pg.click('#srRun'); await pg.waitForFunction(() => /探索できません/.test(document.getElementById('srout').textContent), null, { timeout: 5000 }); chk('所持不足: 探索ボタンを押しても固まらず、理由が出る', !(await pg.isDisabled('#srRun')));
   await pg.click('#regSample'); await pg.click('#srRun');
   await pg.waitForFunction(() => /試合・/.test(document.getElementById('srout').textContent), null, { timeout: 60000 });
   t = await pg.textContent('#srout');

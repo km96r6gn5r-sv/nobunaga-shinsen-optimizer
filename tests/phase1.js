@@ -2,6 +2,9 @@
 const E = require('../src/engine.js'), R = require('../src/registry.js'), P = require('../src/report.js'), S = require('../src/search2.js');
 let fail = 0; const chk = (n, ok, d) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (d ? ' — ' + d : '')); if (!ok) fail++; };
 const clone = (x) => JSON.parse(JSON.stringify(x));
+// テスト専用: 「実戦報の体裁」を持つ独立した報告を作る(実ゲームのデータではない。昇格ゲートの機構確認にのみ使う)
+const realLike = (i, n, model) => { const r = P.makeSyntheticEvents(n, 5000 + i, model || { physModel: 'B' }); r.synthetic = false; r.id = 'rpt-' + i; r.groupKey = 'grp' + (i % 16);
+  r.source = { region: '日本', season: 'S1', gameVersion: '1.0', collectedAt: '2026-11-29', consent: true, anonymized: true, battleId: 'b' + i }; return r; };
 (async () => {
   const fx0 = E.makeFixture('medium'), reg = R.fromSyntheticFixture(fx0, 'phase1-test');
   // --- 式の区別 ---
@@ -31,14 +34,14 @@ const clone = (x) => JSON.parse(JSON.stringify(x));
   const mk = (m, seed, n) => P.makeSyntheticEvents(n, seed, m);
   const rpB = mk({ physModel: 'B' }, 1, 600); chk('戦報検証: 正常な合成戦報', P.validateReport(rpB).ok);
   chk('戦報検証: 同意なし/匿名化なしの実戦報を拒否', !P.validateReport(Object.assign(clone(rpB), { synthetic: false })).ok);
-  const cB = P.compareEvents([rpB]).models; chk('式の識別: Bで作った戦報はB誤差<5%・A誤差>15%', cB.B.wAbsErr < 0.05 && cB.A.wAbsErr > 0.15, `A=${(cB.A.wAbsErr * 100).toFixed(1)}% B=${(cB.B.wAbsErr * 100).toFixed(1)}%`);
-  const cA = P.compareEvents([mk({ physModel: 'A' }, 2, 600)]).models; chk('式の識別: Aで作った戦報はA誤差<5%・B誤差>15%', cA.A.wAbsErr < 0.05 && cA.B.wAbsErr > 0.15);
-  chk('合成戦報だけでは検証済みへの昇格を提案しない', !cB.B.proposeVerified && /合成データのみ/.test(cB.B.status));
-  const real = clone(rpB); real.synthetic = false; real.source.consent = true; real.source.anonymized = true; real.events.forEach(e => { e.value = e.value; });
-  const cr = P.compareEvents([real]).models; chk('(機構確認)実戦報扱い+n>=30+誤差<10%なら昇格を「提案」(確定は承認)', cr.B.proposeVerified && /監督承認/.test(cr.B.status) && !cr.A.proposeVerified);
+  const cB = P.compareEvents([rpB]).selfTest; chk('式の識別(自己整合): Bで作った合成戦報はB誤差<5%・A誤差>15%', cB.B.wAbsErr < 0.05 && cB.A.wAbsErr > 0.15, `A=${(cB.A.wAbsErr * 100).toFixed(1)}% B=${(cB.B.wAbsErr * 100).toFixed(1)}%`);
+  const cA = P.compareEvents([mk({ physModel: 'A' }, 2, 600)]).selfTest; chk('式の識別(自己整合): Aで作った合成戦報はA誤差<5%・B誤差>15%', cA.A.wAbsErr < 0.05 && cA.B.wAbsErr > 0.15);
+  const cm = P.compareEvents([rpB]).models; chk('合成戦報だけでは検証済みへの昇格を提案しない', !cm.B.proposeVerified && /実戦報なし/.test(cm.B.status) && cm.B.n === 0);
+  const reals = Array.from({ length: 48 }, (_, i) => realLike(i, 20)), cr = P.compareEvents(reals).models;
+  chk('(機構確認)独立した実戦報で検証群n>=30・誤差<10%なら昇格を「提案」(確定は承認)', cr.B.proposeVerified && /監督承認/.test(cr.B.status) && !cr.A.proposeVerified, cr.B.status.slice(0, 60));
   chk('昇格提案しても台帳は自動では変わらない', E.formulaStatus().counts.verified === 0);
-  const few = clone(real); few.events = few.events.slice(0, 20); chk('標本不足は昇格を提案しない', !P.compareEvents([few]).models.B.proposeVerified);
-  const nc = clone(rpB); nc.events.forEach(e => { e.clean = false; }); chk('clean=falseの観測は比較から除外し件数を残す', P.compareEvents([nc]).models.B.n === 0 && P.compareEvents([nc]).excluded.notClean > 0);
+  const few = reals.slice(0, 3); chk('標本不足は昇格を提案しない', !P.compareEvents(few).models.B.proposeVerified);
+  const nc = reals.map(r => { const c = clone(r); c.events.forEach(e => { e.clean = false; }); return c; }); chk('clean=falseの観測は比較から除外し件数を残す', P.compareEvents(nc).models.B.n === 0 && P.compareEvents(nc).excluded.notClean > 0);
   const many = Array.from({ length: 40 }, (_, i) => Object.assign(mk({}, i, 3), { groupKey: 'g' + (i % 8) })), sp = P.splitReports(many, 0.3, 1);
   const grp = (a) => new Set(a.map(r => r.groupKey)); chk('学習/検証の分割で同じ編成(groupKey)を別群に分けない', sp.train.length + sp.validation.length === 40 && [...grp(sp.train)].every(g => !grp(sp.validation).has(g)));
   // 戦闘比較

@@ -474,13 +474,31 @@ function canon(u) { // 副将順と追加戦法順を正規化(合成データ�
   const dep = t.slice(1).sort((a, b) => a.g - b.g); return { u: [t[0], dep[0], dep[1]] };
 }
 function extraTacticIds(fx) { return fx.tactics.filter(t => t.innateOnly === undefined ? t.id >= 30 : !t.innateOnly).map(t => t.id); }
+// 編成を作れるだけの所持があるかの事前確認。足りなければ理由を返し、候補生成・探索はこれで即座に打ち切る(所持不足での無限ループ防止)
+function feasibility(fx, cons, pools) {
+  cons = cons || {}; const banned = new Set(cons.banned || []), locked = cons.locked || [];
+  const gp = ((pools && pools.gen) || fx.generals.map(g => g.id)).filter(g => fx.generals[g] && !banned.has(g));
+  let tp = ((pools && pools.tac) || extraTacticIds(fx)).filter(t => fx.tactics[t]); if (cons.ownedTactics) tp = tp.filter(t => cons.ownedTactics.includes(t));
+  const info = { generals: new Set([...gp, ...locked]).size, tactics: tp.length, needGenerals: 3, needTactics: 6 };
+  const no = (reason) => Object.assign({ ok: false, reason }, info);
+  if (locked.length > 3) return no(`固定枠が4名以上です(最大3名)`);
+  if (new Set(locked).size !== locked.length) return no('固定枠に同じ武将が重複しています');
+  if (locked.some(l => !fx.generals[l] || banned.has(l))) return no('固定枠に未所持または禁止枠の武将が含まれています');
+  if (info.generals < 3) return no(`武将が足りません(必要3名、利用可能${info.generals}名)`);
+  if (tp.length < 6) return no(`追加戦法が足りません(必要6種、利用可能${tp.length}種)`);
+  const lim = cons.costLimit != null ? cons.costLimit : fx.costLimit, costs = gp.filter(g => !locked.includes(g)).map(g => fx.generals[g].cost).sort((a, b) => a - b);
+  const min = locked.reduce((a, l) => a + fx.generals[l].cost, 0) + costs.slice(0, 3 - locked.length).reduce((a, b) => a + b, 0);
+  if (min > lim) return no(`コスト上限${lim}内に3名を選べません(最小${min})`);
+  return Object.assign({ ok: true, reason: '' }, info);
+}
 function genCandidates(fx, n, seed, cons, pools) {
+  if (!feasibility(fx, cons, pools).ok) return []; // 所持不足なら生成しない(下の while が終わらなくなるのを防ぐ)
   const rng = mulberry(hash32(seed, 77));
   const gp = (pools && pools.gen) || fx.generals.map(g => g.id), tp = (pools && pools.tac) || extraTacticIds(fx);
   const out = [], seen = new Set(); let tries = 0, max = Math.max(n * 40, 3000);
   while (out.length < n && tries++ < max) {
-    const g3 = ((cons && cons.locked) || []).slice(0, 3); while (g3.length < 3) { const g = gp[(rng() * gp.length) | 0]; if (!g3.includes(g)) g3.push(g); }
-    const t6 = []; while (t6.length < 6) { const t = tp[(rng() * tp.length) | 0]; if (!t6.includes(t)) t6.push(t); }
+    const g3 = ((cons && cons.locked) || []).slice(0, 3); for (let k = 0; g3.length < 3 && k < 200; k++) { const g = gp[(rng() * gp.length) | 0]; if (!g3.includes(g)) g3.push(g); } if (g3.length < 3) continue;
+    const t6 = []; for (let k = 0; t6.length < 6 && k < 400; k++) { const t = tp[(rng() * tp.length) | 0]; if (!t6.includes(t)) t6.push(t); } if (t6.length < 6) continue;
     const team = canon([0, 1, 2].map(i => ({ g: g3[i], t: [t6[2 * i], t6[2 * i + 1]] })));
     if (isLegal(fx, team, cons)) continue;
     const k = teamKey(team); if (seen.has(k)) continue; seen.add(k); out.push(team);
@@ -545,6 +563,7 @@ async function searchPipeline(o) {
   let t = T();
   const all = genCandidates(fx, P.nGen, P.seed, P.cons, P.pools);
   st.push({ name: '候補生成', ms: T() - t, n: all.length }); t = T();
+  if (!all.length) return { top: [], stages: st, counts: { generated: 0, stage1: 0, stage2: 0, battles: 0 }, evaluated: [], stage1: [], error: 'infeasible', reason: feasibility(fx, P.cons, P.pools).reason || '合法な編成を作れませんでした' };
   const sc = all.map((c, i) => ({ c, i, s: lightScore(fx, c) })).sort((a, b) => b.s - a.s || a.i - b.i);
   const nEx = Math.round(P.keep * P.explore), nTop = P.keep - nEx;
   const chosen = sc.slice(0, nTop), rest = sc.slice(nTop), rr = mulberry(hash32(P.seed, 5));
@@ -590,7 +609,7 @@ function formulaStatus(ledger) {
 }
 /* ---------- 公開 ---------- */
 const E = { ENGINE_VERSION, FIXTURE_VERSION, LEDGER, DEFAULT_RULES, makeRules, hash32, mulberry, now, makeFixture, prepare, runBattle, runTrials, runTrialsAsync,
-  newAcc, mergeAcc, mkCtl, canon, predictDamage, formulaStatus, extraTacticIds, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
+  newAcc, mergeAcc, mkCtl, feasibility, canon, predictDamage, formulaStatus, extraTacticIds, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
   _i: { dmg, effAttr, applyBuff, hasState, pct, A_ATK, A_DEF, A_INT, A_SPD, A_DEALT, A_TAKEN, A_REGEN, A_STUN, K_PASSIVE, K_ACTIVE, K_PREP, K_PURSUIT } };
 G.ShinsenEngine = E;
 if (typeof module !== 'undefined' && module.exports) module.exports = E;
