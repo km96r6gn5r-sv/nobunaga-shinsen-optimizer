@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob:; child-src blob:; connect-src 'none'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob: data:; child-src blob: data:; connect-src 'none'; img-src data:">
 <title>真戦 編成最適化 性能検証 bench-v0.1</title>
 <style>
 :root{--bg:#f3f6f8;--card:#fff;--ink:#1f2a33;--mut:#5a6b78;--line:#cfdae1;--acc:#176587;--ok:#1b7a3a;--ng:#a02b2b}
@@ -21,6 +21,7 @@ ul{padding-left:1.1rem;margin:.3rem 0;font-size:.85rem}.small{font-size:.8rem;co
 <header><p>第0工程｜性能検証ページ</p><h1>真戦 端末内編成最適化 ベンチマーク（bench-v0.1）</h1><p>合成データ synthetic-v1／計算は端末内で完結（外部通信はCSPで遮断）</p></header>
 <main>
 <section><div class="warn"><b>注意：</b>このページの戦闘式・データは<b>合成の仮置き</b>で、実ゲームの再現精度を示すものではありません。測るのは処理性能・安定性・再現性・探索品質だけです。PC/ヘッドレスの結果を iPhone/iPad 実機の合格として扱わないでください。</div>
+<p id="embedWarn" class="warn" hidden><b>アプリ内プレビュー/WebViewで開かれています。</b>Worker・通信遮断・性能の結果が Safari 単体と異なります。可能なら Safari で HTTPS 配信のURLを開いて測定してください。</p>
 <p id="reload" class="warn" hidden>前回の実行中にリロードまたはクラッシュした可能性があります（P03の reload=true として記録されます）。</p></section>
 
 <section><h2>1. 端末・条件</h2><div class="grid">
@@ -53,6 +54,6 @@ ul{padding-left:1.1rem;margin:.3rem 0;font-size:.85rem}.small{font-size:.8rem;co
 </main>
 <script id="engine">{{ENGINE}}</script>
 <script id="tests-src">{{TESTS}}</script>
-<script id="worker-src" type="text/plain">{{WORKER}}</script>
+<script id="worker-src">{{WORKER}}</script>
 <script id="app">{{APP}}</script>
 </body></html>

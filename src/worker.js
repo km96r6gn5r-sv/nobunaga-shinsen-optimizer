@@ -1,9 +1,10 @@
 /* Worker本体。エンジンの後ろに連結して使う。通信は一切しない。 */
 (function () {
+function makeCore(post) {
 const E = self.ShinsenEngine; let cancelled = false; const cache = {};
 const fxOf = (w) => cache[w] || (cache[w] = E.makeFixture(w));
 const yieldFn = () => new Promise(r => setTimeout(r, 0));
-const ctlFor = (id) => E.mkCtl({ yield: yieldFn, cancelled: () => cancelled, onProgress: (n) => postMessage({ id, type: 'progress', done: n }) });
+const ctlFor = (id) => E.mkCtl({ yield: yieldFn, cancelled: () => cancelled, onProgress: (n) => post({ id, type: 'progress', done: n }) });
 const handlers = {
   async ping() { return 'pong'; },
   // 通信遮断の確認用プローブ(計測側の機能。計算には使わない)。遮断はCSP違反イベントで確認する
@@ -33,11 +34,14 @@ const handlers = {
     const s = JSON.stringify(log); return { len: log.length, hash: E.hash32(s.length, s.split('').reduce((h, ch) => E.hash32(h, ch.charCodeAt(0)), 7)), cs: c.s.cs };
   },
 };
-self.onmessage = async (e) => {
-  const m = e.data;
+return async (m) => {
   if (m.cmd === 'cancel') { cancelled = true; return; }
   cancelled = false;
-  try { postMessage({ id: m.id, type: 'done', result: await handlers[m.cmd](m.args, m.id) }); }
-  catch (err) { postMessage({ id: m.id, type: 'error', error: { name: String(err && err.name || 'Error'), message: String(err && err.message || err), stack: String(err && err.stack || '').split('\n').slice(0, 6).join(' | ').slice(0, 600), cmd: m.cmd } }); }
+  try { post({ id: m.id, type: 'done', result: await handlers[m.cmd](m.args, m.id) }); }
+  catch (err) { post({ id: m.id, type: 'error', error: { name: String(err && err.name || 'Error'), message: String(err && err.message || err), stack: String(err && err.stack || '').split('\n').slice(0, 6).join(' | ').slice(0, 600), cmd: m.cmd } }); }
 };
+}
+// 主スレッド実行(Worker不可環境の退避)用にも公開。Worker内では従来どおり self.onmessage に接続
+self.ShinsenWorkerCore = makeCore;
+if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) { const core = makeCore((m) => postMessage(m)); self.onmessage = (e) => core(e.data); }
 })();

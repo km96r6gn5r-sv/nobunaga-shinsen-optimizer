@@ -13,6 +13,17 @@
 
 注意：Workerで `securitypolicyviolation` イベントが発火しない環境（Safari で未確認）では worker 側が「未確認」となり P06 は「要確認」になる。その場合は仕様ではなく確認手段の限界として扱い、DevToolsのネットワーク欄と機内モード再実行で補うこと。
 
+## 0.2 実機（Claudeアプリ内プレビュー）での初回結果と対応
+**事象**：iPhone(iOS 18.7)で、UA が `Claude/…`・スタックが `about:srcdoc` の環境、つまり **Safari ではなくアプリ内プレビュー(iframe/WebView)** で実行された。単体テストは16/16合格、P01で Worker 起動エラー（詳細なし、場所 `:0:0`）。**これは Safari 実機の測定ではない**ため、性能・Worker・通信遮断いずれも実機合否の根拠にしない。
+
+**対応（測定系のみ・エンジン無変更）**
+- Worker起動を `blob:` → `data:` URL → 主スレッド実行 の順に試行。起動失敗の原因・試行経過は `env.exec.attempts` と `errors[]` に記録。無応答は4秒で判定（サイレント失敗対策）。
+- 主スレッド実行時は、結果に `execMode: main-thread` を付け、合格系の判定に「【主スレッド実行・参考】」を付記。P04は「Worker分割の不変性は未検証」として「参考」止まり。
+- 要約・完全版に `env`（ページURL種別・iframe内か・アプリ内ブラウザ疑い・実行方式）を追加。アプリ内プレビュー疑い時は画面に警告を表示。
+- 確認：`tests/browser-fallback.js`（Worker生成が例外／無応答／blobのみ遮断／通常の4経路）全合格。
+
+**Safari 実機測定の手順**：HTMLを Safari で HTTPS 配信のURLとして開く（アプリ内プレビューやファイルアプリのプレビューは不可）。結果の `env.page.embeddedSuspected` が false、`env.exec.mode` が `blob` か `data` であることを確認。
+
 ## 0.1 結果共有機能の改善（追加）
 エンジン・探索条件は無変更。`src/app.js`・`src/worker.js`・`src/template.html` のみ変更。
 

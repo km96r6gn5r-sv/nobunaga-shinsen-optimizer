@@ -38,34 +38,65 @@ function heapMB() { return (performance.memory && performance.memory.usedJSHeapS
 function rec(o) {
   const c = cfg(), r = Object.assign({ engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION }, deviceInfo(), { workers: c.workers, seed: c.seed,
     case: null, workload: null, requestedTrials: null, completedTrials: null, elapsedMs: null, throughput: null, cancelLatencyMs: null, reload: reloadFlag,
-    checksum: null, notes: null, at: new Date().toISOString(), heapMB: heapMB(), uiLagMaxMs: Math.round(lag.max) }, o);
+    checksum: null, notes: null, at: new Date().toISOString(), heapMB: heapMB(), uiLagMaxMs: Math.round(lag.max), execMode: pool ? pool.mode : null, effectiveWorkers: pool ? pool.n : null }, o);
+  if (r.execMode === 'main-thread' && r.notes) r.notes = '[主スレッド実行(Worker不可)] ' + r.notes;
+  if (r.execMode === 'main-thread' && /^(合格|目標付近|暫定合格)/.test(r.verdict || '')) r.verdict += '【主スレッド実行・参考】';
   records.push(r); renderRecords(); saveLocal(); return r;
 }
 
 /* ---------- Pool ---------- */
-class Pool {
-  constructor(n) {
-    this.n = n; this.ws = []; this.pend = new Map(); this.seq = 1;
+class PoolBase {
+  constructor() { this.pend = new Map(); this.seq = 1; }
+  call(i, cmd, args, onProg) { return new Promise((res, rej) => { const id = this.seq++; this.pend.set(id, { res, rej, onProg }); this._send(i, { id, cmd, args }); }); }
+  _msg(m) {
+    const p = this.pend.get(m.id); if (!p) return;
+    if (m.type === 'progress') { p.onProg && p.onProg(m); return; }
+    this.pend.delete(m.id);
+    m.type === 'error' ? p.rej(Object.assign(new Error(m.error.message), { name: m.error.name, stack: m.error.stack, where: 'worker:' + m.error.cmd })) : p.res(m.result);
+  }
+}
+class Pool extends PoolBase {
+  constructor(n, kind) {
+    super(); this.n = n; this.mode = kind; this.ws = [];
     const src = $('engine').textContent + '\n' + $('worker-src').textContent;
-    this.url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    this.url = kind === 'data' ? 'data:text/javascript;charset=utf-8,' + encodeURIComponent(src) : URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
     for (let i = 0; i < n; i++) {
       const w = new Worker(this.url);
       w.onmessage = (e) => this._msg(e.data);
-      w.onerror = (e) => { const o = recErr({ name: 'WorkerError', message: e.message || 'worker error' }, `worker#${i} ${e.filename || ''}:${e.lineno || 0}:${e.colno || 0}`, { source: 'worker.onerror' }); say(`Workerエラー: ${o.message} @ ${o.where}`); for (const p of this.pend.values()) p.rej(Object.assign(new Error(o.message), { name: o.name, where: o.where })); this.pend.clear(); };
+      w.onerror = (e) => { const o = recErr({ name: 'WorkerError', message: e.message || 'worker error(詳細なし)' }, `worker#${i}(${kind}) ${e.filename || ''}:${e.lineno || 0}:${e.colno || 0}`, { source: 'worker.onerror' }); say(`Workerエラー: ${o.message} @ ${o.where}`); for (const p of this.pend.values()) p.rej(Object.assign(new Error(o.message), { name: o.name, where: o.where })); this.pend.clear(); };
       this.ws.push(w);
     }
   }
-  call(i, cmd, args, onProg) { return new Promise((res, rej) => { const id = this.seq++; this.pend.set(id, { res, rej, onProg }); this.ws[i].postMessage({ id, cmd, args }); }); }
-  _msg(m) { const p = this.pend.get(m.id); if (!p) return; if (m.type === 'progress') { p.onProg && p.onProg(m); return; } this.pend.delete(m.id); m.type === 'error' ? p.rej(Object.assign(new Error(m.error.message), { name: m.error.name, stack: m.error.stack, where: 'worker:' + m.error.cmd })) : p.res(m.result); }
+  _send(i, m) { this.ws[i].postMessage(m); }
   cancel() { this.ws.forEach(w => w.postMessage({ cmd: 'cancel' })); }
-  terminate() { this.ws.forEach(w => w.terminate()); URL.revokeObjectURL(this.url); }
+  terminate() { this.ws.forEach(w => w.terminate()); if (this.mode === 'blob') URL.revokeObjectURL(this.url); }
 }
+// Workerが使えない環境(アプリ内WebView等)向けの退避。同じ処理を主スレッドで実行(30msごとにyield)。性能値は参考扱い
+class LocalPool extends PoolBase {
+  constructor() { super(); this.n = 1; this.mode = 'main-thread'; this.core = ShinsenWorkerCore((m) => this._msg(m)); }
+  _send(i, m) { this.core(m); }
+  cancel() { this.core({ cmd: 'cancel' }); }
+  terminate() {}
+}
+const poolDiag = []; let forceLocal = false;
+const withTimeout = (pr, ms, label) => Promise.race([pr, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error(label), { name: 'TimeoutError' })), ms))]);
 async function getPool(n) {
-  if (pool && pool.n === n) return pool;
-  if (pool) pool.terminate();
-  const t = performance.now(); pool = new Pool(n);
-  await Promise.all(pool.ws.map((_, i) => pool.call(i, 'ping', {})));
-  poolSpawnMs = performance.now() - t; say(`Worker ${n}個 起動 ${fmt(poolSpawnMs)}ms`); return pool;
+  if (pool && pool.requested === n) return pool;
+  if (pool) { pool.terminate(); pool = null; }
+  const t = performance.now();
+  if (!forceLocal) for (const kind of ['blob', 'data']) {
+    let p = null; const t1 = performance.now();
+    try {
+      p = new Pool(n, kind); await Promise.all(p.ws.map((_, i) => withTimeout(p.call(i, 'ping', {}), 4000, 'Worker応答なし(ping 4秒)')));
+      poolDiag.push({ kind, ok: true, n, ms: Math.round(performance.now() - t1) }); p.requested = n; pool = p; poolSpawnMs = performance.now() - t;
+      say(`Worker(${kind}) ${n}個 起動 ${fmt(poolSpawnMs)}ms`); return pool;
+    } catch (e) {
+      const o = recErr(e, `Worker起動(${kind})`, { source: 'pool' }); poolDiag.push({ kind, ok: false, error: `${o.name}: ${o.message}` });
+      try { p && p.terminate(); } catch (_) {} say(`Worker(${kind})の起動に失敗: ${o.name}: ${o.message}`);
+    }
+  }
+  forceLocal = true; pool = new LocalPool(); pool.requested = n; if (!poolDiag.some(d => d.kind === 'main-thread')) poolDiag.push({ kind: 'main-thread', ok: true });
+  say('Workerが使えないため主スレッド実行に切替えました（性能値は参考扱い・Worker分割の検証は不可）'); return pool;
 }
 const fxCache = {}; const fxMain = (w) => fxCache[w] || (fxCache[w] = E.makeFixture(w));
 const TEAMS = [0, 1];
@@ -199,7 +230,7 @@ async function runP04(c) {
   const fx = fxMain(wl), cx = E.prepare(fx, fx.enemies[0], fx.enemies[1], E.makeRules()), log = []; E.runBattle(cx, E.hash32(c.seed, 0), log);
   const s = JSON.stringify(log); let h = 7; for (let i = 0; i < s.length; i++) h = E.hash32(h, s.charCodeAt(i)); const mainHash = E.hash32(s.length, h);
   const logSame = rw.hash === mainHash && rw.len === log.length;
-  rec({ case: 'P04', workload: wl, requestedTrials: N, completedTrials: N, checksum: String(res[0].cs), verdict: same && logSame ? '合格(Worker1/2/4・再実行で集計一致、1試合ログ一致)' : '不合格', notes: `集計一致=${same} 1試合ログ一致=${logSame} / ${res.map(r => `W${r.W}:${r.cs}`).join(' ')}`, details: res });
+  rec({ case: 'P04', workload: wl, requestedTrials: N, completedTrials: N, checksum: String(res[0].cs), verdict: pool.mode === 'main-thread' ? (same && logSame ? '参考(主スレッド実行のためWorker分割の不変性は未検証。再実行・1試合ログは一致)' : '不合格') : same && logSame ? '合格(Worker1/2/4・再実行で集計一致、1試合ログ一致)' : '不合格', notes: `集計一致=${same} 1試合ログ一致=${logSame} / ${res.map(r => `W${r.W}:${r.cs}`).join(' ')}`, details: res });
   say(`P04: ${same && logSame ? '一致' : '不一致あり'}`);
 }
 
@@ -270,7 +301,7 @@ async function runP06(c) {
   const addedRes = performance.getEntriesByType('resource').slice(before).map(e => e.name.slice(0, 60)).concat(resSeen.slice(rs0));
   const computeAttempts = netAttempts - n0, computeViol = viol.length - v0;
   const mainProbe = await probeMain();
-  let workerProbe = null; try { workerProbe = await p.call(0, 'netprobe', {}); } catch (e) { workerProbe = { error: String(e.message || e) }; }
+  let workerProbe = null; if (p.mode === 'main-thread') workerProbe = { res: { 'main-thread': 'Workerなし(主スレッドの試験で代替)' }, eventSupported: true }; else try { workerProbe = await p.call(0, 'netprobe', {}); } catch (e) { workerProbe = { error: String(e.message || e) }; }
   const mainOk = Object.values(mainProbe).every(v => v), workerOk = !!(workerProbe && workerProbe.res && Object.values(workerProbe.res).every(v => v));
   const computeOk = computeAttempts === 0 && addedRes.length === 0 && computeViol === 0 && x.acc.n === 1000 && r.complete && blobOk;
   const ok = cspOk && computeOk && mainOk && workerOk;
@@ -314,10 +345,15 @@ function setBusy(b) { const x = b || allMode; document.querySelectorAll('button.
 function cancel() { abortAll = true; cancelReq = true; if (pool) pool.cancel(); say('中断要求'); }
 
 /* ---------- 結果表示・書出し ---------- */
+function envInfo() {
+  let inIframe = false; try { inIframe = window.top !== window; } catch (e) { inIframe = true; }
+  const ua = navigator.userAgent, embedded = inIframe || location.protocol === 'about:' || /Claude\//.test(ua) || (/iPhone|iPad/.test(ua) && !/Safari\//.test(ua));
+  return { page: { href: String(location.href).slice(0, 80), protocol: location.protocol, origin: String(location.origin), inIframe, embeddedSuspected: embedded }, exec: { mode: pool ? pool.mode : null, effectiveWorkers: pool ? pool.n : null, attempts: poolDiag } };
+}
 const META_NOTE = '合成データによる性能検証。実ゲームの再現精度の検証結果ではない';
-function buildExport() { return { meta: { kind: 'full', engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION, note: META_NOTE, exportedAt: new Date().toISOString() }, device: deviceInfo(), records, errors, parameterLedger: E.LEDGER, defaultRules: E.DEFAULT_RULES }; }
+function buildExport() { return { meta: { kind: 'full', engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION, note: META_NOTE, exportedAt: new Date().toISOString() }, device: deviceInfo(), env: envInfo(), records, errors, parameterLedger: E.LEDGER, defaultRules: E.DEFAULT_RULES }; }
 // 共有用の要約: 測定値と判定のみ。計算式(defaultRules)・根拠台帳・候補/編成の詳細リストは含めない
-const KEEP = ['case', 'workload', 'requestedTrials', 'completedTrials', 'elapsedMs', 'maxElapsedMs', 'runsMs', 'throughput', 'cancelLatencyMs', 'uiLagMaxMs', 'reload', 'checksum', 'checksumStable', 'eventsPerTrial', 'winsABD', 'mode', 'verdict', 'notes', 'error', 'heapMB', 'workers', 'seed', 'at'];
+const KEEP = ['case', 'workload', 'requestedTrials', 'completedTrials', 'elapsedMs', 'maxElapsedMs', 'runsMs', 'throughput', 'cancelLatencyMs', 'uiLagMaxMs', 'reload', 'checksum', 'checksumStable', 'eventsPerTrial', 'winsABD', 'mode', 'verdict', 'notes', 'error', 'heapMB', 'workers', 'effectiveWorkers', 'execMode', 'seed', 'at'];
 function slim(r) {
   const o = {}; for (const k of KEEP) if (r[k] != null) o[k] = r[k];
   if (r.stages) o.stages = r.stages; if (r.counts) o.counts = r.counts; if (r.top3) o.top3 = r.top3;
@@ -326,7 +362,7 @@ function slim(r) {
   if (r.case === 'UNIT' && r.details) o.unit = { total: r.details.length, failed: r.details.filter(x => !x.ok).map(x => x.name + ': ' + x.detail) };
   return o;
 }
-function buildSummary() { return { meta: { kind: 'summary', engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION, note: META_NOTE + '。詳細は「完全版JSONを書き出す」', exportedAt: new Date().toISOString() }, device: deviceInfo(), records: records.map(slim), errors }; }
+function buildSummary() { return { meta: { kind: 'summary', engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION, note: META_NOTE + '。詳細は「完全版JSONを書き出す」', exportedAt: new Date().toISOString() }, device: deviceInfo(), env: envInfo(), records: records.map(slim), errors }; }
 function shareMsg(m) { $('shareMsg').textContent = m; say(m); }
 function copyViaTextarea(t) {
   try { const ta = $('json'); ta.value = t; ta.focus(); ta.select(); ta.setSelectionRange(0, t.length); return document.execCommand('copy'); }
@@ -368,6 +404,7 @@ function showSaved() { try { const s = localStorage.getItem('sb-results'); if (!
 document.querySelectorAll('button.run').forEach(b => b.addEventListener('click', () => b.dataset.case === 'ALL' ? runAll() : start(b.dataset.case)));
 $('cancel').addEventListener('click', cancel); $('dl').addEventListener('click', download); $('showSaved').addEventListener('click', showSaved); $('copy').addEventListener('click', copySummary); $('share').addEventListener('click', shareJson);
 $('info').textContent = `engine ${E.ENGINE_VERSION} / fixture ${E.FIXTURE_VERSION} / secure=${window.isSecureContext} / cores=${navigator.hardwareConcurrency || '?'} / ${navigator.userAgent}`;
+if (envInfo().page.embeddedSuspected) $('embedWarn').hidden = false;
 if (reloadFlag) { $('reload').hidden = false; try { sessionStorage.removeItem('sb-running'); } catch (e) {} }
 window.__bench = { getPool, start, runAll, records, errors, cfg, buildExport, buildSummary, copySummary, shareJson, cancel };
 setBusy(false);
