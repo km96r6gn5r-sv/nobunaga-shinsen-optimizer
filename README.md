@@ -28,3 +28,9 @@
 - テスト: `node tests/phase2.js`。比較実験: `node tools/model-compare.js` → `results/phase2/`。
 - 報告書: `REPORT-phase2.md`
 - `data/NOTICE.md` … 公開資料の出典・性質・取り扱い。`data/next-collection-request.md` … 次便への依頼事項。
+
+## 第3工程（研究モード・戦法レベル表）
+- `src/levels.js` … 戦法のレベル表(補間しない)・版(調整前後)・出典間矛盾・ビルド(凸数/特性/大将技)のデータモデル。
+- `src/catalog.js` … 研究用カタログ(catalog-0.1)の取り込みと研究モードのコンパイル・探索・仮定への感度。**研究モードは承認済みの推薦ではない**。
+- 研究用資料(第2便など)は公開同梱しない: `data/private/`(.gitignore)に手元保管、検証ラボには貼り付けで読み込む(保存しない)。テストは架空資料 `tests/fixtures/mini-evidence2.js`。
+- テスト: `node tests/phase3.js`。報告書: `REPORT-phase3.md`

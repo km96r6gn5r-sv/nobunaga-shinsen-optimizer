@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const E = ShinsenEngine, R = ShinsenRegistry, P = ShinsenReport, S = ShinsenSearch2, V = ShinsenEvidence, $ = (id) => document.getElementById(id);
+const E = ShinsenEngine, R = ShinsenRegistry, P = ShinsenReport, S = ShinsenSearch2, V = ShinsenEvidence, LV = ShinsenLevels, CT = ShinsenCatalog, $ = (id) => document.getElementById(id);
 let info = null, cancelReq = false; // info: toFixture結果(読み込み済みデータ)
 const esc = (s) => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const pct = (x) => x == null ? '-' : (x * 100).toFixed(1) + '%';
@@ -146,6 +146,40 @@ $('evCompare').onclick = () => {
     `<p class="ng">v2は同じ5点から作った折れ線のため、この表の一致は検証ではありません。1点抜き(leave-one-out)の内側の最大誤差は ${c.loo.looMaxAbsErrPctInterior}%、v1(線形)の最大誤差は ${c.loo.linearMaxAbsErrPct}% です(点が5つしかなく、最終点より先は外挿しません)。</p>` +
     '<b>床・相性</b>' + tbl(['項目', 'v1', 'v2'], [['床: 公開7点が範囲内', a.floor.hits + '/' + a.floor.n, b.floor.hits + '/' + b.floor.n], ['床: 兵300の床', a.floor.lowTroopsFloorAt300, b.floor.lowTroopsFloorAt300 + '（下限11。根拠は「兵600以下で約11」の報告のみ）'], ['相性(有利/不利)が基準値±3%', a.compat.advOk && a.compat.disOk ? '整合' : '不整合', b.compat.advOk && b.compat.disOk ? '整合' : '不整合']]) +
     `<p class="small">${esc(a.compat.summary)}。著者の中立予測は実測ではなく、分母の取り方で比が±2%揺れるため係数は確定しません。</p>`);
+};
+/* 7. 研究モード */
+let rcat = null;
+$('rcLevel').innerHTML = '<option value="10">戦法レベル: Lv10</option><option value="1">戦法レベル: Lv1</option>' + [2, 3, 4, 5, 6, 7, 8, 9].map(l => `<option value="${l}">戦法レベル: Lv${l}(未掲載)</option>`).join('');
+const rcSel = () => { const tl = {}; document.querySelectorAll('.rcTl').forEach(s => { if (s.value) tl[s.dataset.id] = +s.value; }); return { level: +$('rcLevel').value, version: $('rcVersion').value, rangePick: $('rcPick').value || null, partial: $('rcPartial').checked, tacticLevels: tl }; };
+$('rcImport').onclick = () => {
+  try {
+    const ev = parse($('rcText').value), r = CT.importEvidence2(ev); rcat = r.catalog; const rp2 = r.report;
+    note('rcSummary', `<p><b>取り込み完了（研究用・公開不可=${rp2.republishAllowed ? 'いいえ' : 'はい'}）</b> 武将${rp2.generals}・戦法${rp2.tactics}・パラメータ${rp2.parameterCells}件(掲載レベルの値${rp2.knownLevelValues}個)・出典間の矛盾${rp2.conflicts}件・調整前後のある戦法: ${esc(rp2.versionsWithEarlier.join('、') || 'なし')}</p><p class="small">武将特性・凸数は未収集(「なし」ではなく未収集として保持)。全項目が未確認です。</p>`);
+    $('rcTactics').innerHTML = '<tr><th>戦法</th><th>種別</th><th>掲載レベル</th><th>版</th><th>レベル</th></tr>' + rcat.tactics.map(t => { const lv = new Set(); for (const v of Object.values(t.versions)) for (const e of v.effects) for (const c of Object.values(e.params)) LV.knownLevels(c).forEach(x => lv.add(x)); const o = t.outer ? LV.knownLevels(t.outer) : []; o.forEach(x => lv.add(x)); return `<tr><td>${esc(t.name)}${t.owner ? '<br><span class="small">' + esc(t.owner) + 'の固有</span>' : ''}</td><td>${esc(t.kind)}</td><td>${[...lv].sort((a, b) => a - b).map(x => 'Lv' + x).join('/') || '-'}</td><td>${Object.keys(t.versions).map(v => v === 'current' ? '現行' : '旧版').join('+')}</td><td><select class="rcTl" data-id="${esc(t.id)}" style="width:auto"><option value="">全体</option>${LV.LEVELS.map(l => `<option value="${l}">Lv${l}</option>`).join('')}</select></td></tr>`; }).join('');
+    $('rcControls').hidden = false;
+  } catch (e) { note('rcSummary', esc(e.message), 'bad'); }
+};
+function rcResult(r) {
+  const cov = r.coverage.tactics, st = { included: '採用', partial: '一部採用', excluded: '除外' };
+  let h = `<p class="ng"><b>${esc(r.banner)}</b></p><p class="ng">${esc(E.formulaStatus().banner)}</p>`;
+  if (r.error) h += `<p class="ng">探索できません: ${esc(r.reason)}</p>`; else h += `<p>${r.battles}試合（v1基準モデル・研究モード）</p><table><tr><th>#</th><th>編成</th><th>スコア</th></tr>${r.top.map((t, i) => `<tr><td>${i + 1}</td><td>${esc(t.names)}</td><td>${t.score}</td></tr>`).join('')}</table>`;
+  h += '<details open><summary>戦法の採否と除外理由</summary>' + tbl(['戦法', 'Lv', '版', '採否', '理由'], cov.map(c => [c.name + (c.owner ? '(' + c.owner + ')' : ''), 'Lv' + c.level, c.version + (c.versionNote ? '※' + c.versionNote : ''), st[c.status], c.reasons.join(' / ')])) + '</details>';
+  const bad = r.coverage.generals.filter(g => g.status === 'excluded'); if (bad.length) h += '<details><summary>除外された武将</summary>' + tbl(['武将', '理由'], bad.map(g => [g.name, g.reasons.join(' / ')])) + '</details>';
+  h += '<details><summary>この結果が依存している仮定(' + r.assumptions.length + ')</summary><ul>' + r.assumptions.map(a => '<li>' + esc(a) + '</li>').join('') + '</ul></details>';
+  if (r.conflicts.length) h += '<p class="ng">未解決の出典間矛盾(' + r.conflicts.length + '件): ' + esc(r.conflicts.map(c => c.tactic + ' ' + c.param + (c.level ? ' Lv' + c.level : '')).join('、')) + '。該当レベルは使用していません。</p>';
+  return h;
+}
+$('rcRun').onclick = async () => { if (!rcat) return; note('rcOut', '探索中…'); try { note('rcOut', rcResult(await CT.researchSearch(rcat, rcSel(), { budget: 8640 }))); } catch (e) { note('rcOut', esc(e.message), 'bad'); } };
+$('rcSens').onclick = async () => {
+  if (!rcat) return; note('rcOut', '感度を計算中…'); const base = rcSel();
+  try { const r = await CT.sensitivity(rcat, base, [{ label: '現在の設定', sel: {} }, { label: 'Lv1', sel: { level: 1, tacticLevels: {} } }, { label: 'Lv10', sel: { level: 10, tacticLevels: {} } }, { label: '旧版', sel: { version: 'earlier' } }, { label: '範囲=最大', sel: { rangePick: 'max' } }, { label: '範囲=最小', sel: { rangePick: 'min' } }, { label: '厳格モード', sel: { partial: false } }], { budget: 8640 });
+    note('rcOut', `<p class="ng"><b>${esc(CT.BANNER)}</b></p><p>${r.top1Varies ? '設定によって1位が変わります(仮定に敏感)。' : '1位は変わりませんでした。'}</p>` + tbl(['設定', '探索', '1位の編成', 'スコア', '上位10の重なり'], r.rows.map(x => [x.variant, x.feasible ? '可' : '不可: ' + x.reason, x.top1 || '-', x.top1Score == null ? '-' : x.top1Score, x.overlapWithFirst == null ? '-' : x.overlapWithFirst + '/10'])) + `<p class="small">${esc(r.note)}</p>`); } catch (e) { note('rcOut', esc(e.message), 'bad'); }
+};
+$('rcConf').onclick = () => {
+  if (!rcat) return; let h = '<b>出典間の矛盾（検証対象）</b>' + tbl(['対象', 'パラメータ', 'Lv', '候補値', '状態'], rcat.conflicts.map(c => [c.tactic || c.topic, c.param || '-', c.level || '-', c.candidates.map(x => x.value).join(' / '), c.blocking ? '未解決・使用禁止' : '未解決(参考)']));
+  const lv = +$('rcLevel').value, rows = rcat.tactics.map(t => LV.diffVersions(t, Math.min(10, Math.max(1, lv)))).filter(Boolean);
+  h += `<b>調整前後の差（Lv${lv}）</b>` + (rows.length ? tbl(['戦法', 'パラメータ', '調整前', '現行'], rows.flatMap(d => d.rows.map(r => [d.tactic, r.param, r.earlier == null ? '未掲載' : r.earlier, r.current == null ? '未掲載' : r.current]))) + '<p class="small">調整日・対象ビルドは未確認で、どちらが実機の版かは未確定です。</p>' : '<p class="small">旧版のある戦法がありません。</p>');
+  note('rcOut', h);
 };
 renderFormulas(); renderV2();
 $('info').textContent = `engine ${E.ENGINE_VERSION} / registry ${R.SCHEMA} / report ${P.SCHEMA}`;

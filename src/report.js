@@ -27,6 +27,16 @@ function validateReport(r) {
     if (e.kind === 'strat') for (const k of ['int', 'dstInt']) if (!isNum(e[k])) err(`${w}: 計略は ${k} が必要`);
     if (![0, 1, 2, 3].includes(e.atkType) || ![0, 1, 2, 3].includes(e.dstType)) err(`${w}: atkType/dstType は兵種番号0〜3`);
     if (typeof e.clean !== 'boolean') err(`${w}: clean(バフ・デバフ・状態・不明要素なし)を true/false で明示`);
+    if (e.tactic != null) { // 戦法の記録(任意): レベル1〜10・画面表示の発動率・効果数値。第3工程で追加(省略可、既存の戦報はそのまま有効)
+      const t = e.tactic;
+      if (typeof t !== 'object' || !t.name) err(`${w}: tactic には name が必要`);
+      else {
+        if (t.level != null && !(Number.isInteger(t.level) && t.level >= 1 && t.level <= 10)) err(`${w}: tactic.level は1〜10の整数`);
+        if (t.displayedActivationPct != null && !(isNum(t.displayedActivationPct) && t.displayedActivationPct >= 0 && t.displayedActivationPct <= 100)) err(`${w}: tactic.displayedActivationPct は0〜100`);
+        if (t.effectValues != null && !(typeof t.effectValues === 'object' && Object.values(t.effectValues).every(isNum))) err(`${w}: tactic.effectValues は数値のみのオブジェクト`);
+        if (t.version != null && !['current', 'earlier'].includes(t.version)) err(`${w}: tactic.version は current / earlier`);
+      }
+    }
   });
   return { ok: !errors.length, errors, warns };
 }

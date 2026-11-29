@@ -135,9 +135,9 @@ function mergeDeep(a, b) {
 function makeRules(over) { return mergeDeep(DEFAULT_RULES, over); }
 
 /* ---------- 定数 ---------- */
-const A_ATK = 0, A_DEF = 1, A_INT = 2, A_SPD = 3, A_DEALT = 4, A_TAKEN = 5, A_REGEN = 6, A_STUN = 7, A_DISARM = 8, A_SILENCE = 9, A_RATE = 10;
+const A_ATK = 0, A_DEF = 1, A_INT = 2, A_SPD = 3, A_DEALT = 4, A_TAKEN = 5, A_REGEN = 6, A_STUN = 7, A_DISARM = 8, A_SILENCE = 9, A_RATE = 10, A_DODGE = 11, A_DOT = 12; // 11/12: 研究モード用の候補効果(回避・継続ダメージ)
 const STATE = { stun: A_STUN, disarm: A_DISARM, silence: A_SILENCE };
-const K_PASSIVE = 0, K_ACTIVE = 1, K_PREP = 2, K_PURSUIT = 3;
+const K_PASSIVE = 0, K_ACTIVE = 1, K_PREP = 2, K_PURSUIT = 3, K_TURN = 4; // K_TURN: 毎ターン自身の行動前に判定(研究モード用)
 const NB = 10; // 1武将あたりのバフ枠
 
 /* ---------- 戦闘状態 ---------- */
@@ -146,7 +146,7 @@ function newState() {
     troops: new Float64Array(6), wounded: new Float64Array(6), dead: new Float64Array(6),
     dealt: new Float64Array(6), taken: new Float64Array(6), healed: new Float64Array(6), ew: new Float64Array(6),
     t0: new Float64Array(6), base: new Float64Array(24), type: new Int8Array(6), level: new Float64Array(6),
-    bAttr: new Int8Array(6 * NB), bKey: new Int32Array(6 * NB), bAmt: new Float64Array(6 * NB), bExp: new Int16Array(6 * NB),
+    bAttr: new Int8Array(6 * NB), bKey: new Int32Array(6 * NB), bAmt: new Float64Array(6 * NB), bExp: new Int16Array(6 * NB), bFrom: new Int16Array(6 * NB), bSrc: new Int8Array(6 * NB), lastTgt: new Int8Array(6), hasDodge: false, hasDot: false,
     prep: new Int8Array(18), cd: new Int8Array(18), ord: new Int8Array(6), tt: new Int8Array(6), tmp: new Int8Array(6),
     events: 0, unsup: 0, viol: 0, winner: 2, turns: 0, cs: 0,
   };
@@ -166,14 +166,14 @@ function hasState(S, u, a, turn) {
   for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === a && S.bExp[j] >= turn) return true;
   return false;
 }
-function applyBuff(S, u, key, attr, amt, exp, turn) {
+function applyBuff(S, u, key, attr, amt, exp, turn, from, src) {
   let slot = -1, free = -1, minK = -1, minE = 1e9;
   for (let k = u * NB, e = k + NB; k < e; k++) {
     if (S.bKey[k] === key && S.bAttr[k] === attr) { slot = k; break; }
     if (S.bExp[k] < turn) { if (free < 0) free = k; } else if (S.bExp[k] < minE) { minE = S.bExp[k]; minK = k; }
   }
   if (slot < 0) slot = free >= 0 ? free : minK;
-  S.bKey[slot] = key; S.bAttr[slot] = attr; S.bAmt[slot] = amt; S.bExp[slot] = exp;
+  S.bKey[slot] = key; S.bAttr[slot] = attr; S.bAmt[slot] = amt; S.bExp[slot] = exp; S.bFrom[slot] = from || 0; S.bSrc[slot] = src == null ? -1 : src; if (attr >= A_DODGE) { if (attr === A_DODGE) S.hasDodge = true; else if (attr === A_DOT) S.hasDot = true; }
 }
 function levelMult(R, L) { // 武将レベルによる属性項の補正。level未指定/modeがnoneなら1(基準と同一)
   if (!L || !R.level || R.level.mode !== 'linear' || !R.level.points.length) return 1;
@@ -198,7 +198,7 @@ function dmg(S, R, src, dst, kind, coef, rng, turn) {
     base = m.kInt * (effAttr(S, src, A_INT, turn) - effAttr(S, dst, A_INT, turn)) + m.kTroops * tr + m.c;
   } else {
     const diff = effAttr(S, src, A_ATK, turn) - effAttr(S, dst, A_DEF, turn);
-    const lm = levelMult(R, S.level[src]);
+    const lm = R.level.mode === 'none' ? 1 : levelMult(R, S.level[src]);
     if (R.physModel === 'A') { const m = R.modelA; base = m.kAttr * diff * lm + m.kTroops * tr + m.c; }
     else { const m = R.modelB; let fl = (kind === 0 ? m.floorN : m.floorT) * tr / m.floorRef; if (kind === 0 && m.floorMin && fl < m.floorMin) fl = m.floorMin; base = fl + Math.max(0, m.kTroops * tr + m.kAttr * diff * lm); }
   }
@@ -226,16 +226,21 @@ function doHeal(S, t, amount) {
   let h = Math.floor(amount); if (h > S.wounded[t]) h = S.wounded[t]; if (h < 0) h = 0;
   S.wounded[t] -= h; S.troops[t] += h; S.healed[t] += h; return h;
 }
+function dodged(S, t, turn, rng) { // 回避(候補): 有効な回避率の合計で判定。回避率が無ければ乱数を消費しない(既定の結果は不変)
+  if (!S.hasDodge) return false; let c = 0; for (let j = t * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_DODGE && S.bExp[j] >= turn && S.bFrom[j] <= turn) c += S.bAmt[j];
+  return c > 0 && rng() < c;
+}
 function pickTargets(S, u, tg, rng) {
   const side = u < 3 ? 0 : 3, foe = u < 3 ? 3 : 0;
   let n = 0;
   if (tg === 'self') { S.tt[0] = u; return 1; }
+  if (tg === 'same') { const x = S.lastTgt[u]; if (x >= 0 && S.troops[x] > 0) { S.tt[0] = x; return 1; } return 0; } // 直前の通常攻撃の対象(候補)
   const lo = (tg[0] === 'a') ? side : foe;
   for (let i = lo; i < lo + 3; i++) if (S.troops[i] > 0) S.tmp[n++] = i;
   if (n === 0) return 0;
   if (tg === 'e3' || tg === 'aAll') { for (let i = 0; i < n; i++) S.tt[i] = S.tmp[i]; return n; }
   if (tg === 'e1' || tg === 'a1') { S.tt[0] = S.tmp[(rng() * n) | 0]; return 1; }
-  if (tg === 'e2') {
+  if (tg === 'e2' || tg === 'a2') {
     if (n <= 2) { for (let i = 0; i < n; i++) S.tt[i] = S.tmp[i]; return n; }
     const x = (rng() * 3) | 0; let y = (rng() * 2) | 0; if (y >= x) y++;
     S.tt[0] = S.tmp[x]; S.tt[1] = S.tmp[y]; return 2;
@@ -251,18 +256,23 @@ function fire(S, ctx, u, tac, turn, rng, log) {
     const e = tac.fx[i]; S.events++;
     const key = tac.id * 4 + i + 1;
     if (e.t === 'unsup') { S.unsup++; if (log) log.push([turn, u, tac.id, i, 'unsup', [], 0]); continue; }
-    const n = pickTargets(S, u, e.tg, rng);
+    const c = (e.cc != null && (u === 0 || u === 3)) ? e.cc : e.c; // 大将技: 大将(0/3番)のときだけ倍率を置換(候補)
+    const n = pickTargets(S, u, e.allp && rng() < e.allp ? 'aAll' : e.tg, rng); // allp: 全体になる確率(候補)
     for (let j = 0; j < n; j++) {
       const t = S.tt[j]; let val = 0;
       if (S.troops[t] <= 0 && e.t !== 'buff' && e.t !== 'state' && e.t !== 'rate' && e.t !== 'rest') continue;
       switch (e.t) {
         case 'phys': case 'strat':
-          val = applyDamage(S, R, u, t, dmg(S, R, u, t, e.t === 'phys' ? 1 : 2, e.c, rng, turn)); break;
+          if (S.hasDodge && dodged(S, t, turn, rng)) { val = 0; break; }
+          val = applyDamage(S, R, u, t, dmg(S, R, u, t, e.t === 'phys' ? 1 : 2, c, rng, turn)); break;
+        case 'dot': { // 継続ダメージ(候補): 付与時に1回分を計算して固定(スナップショット)、各ターン終了時に与える
+          const amt = dmg(S, R, u, t, e.dk === 'phys' ? 1 : 2, c, rng, turn); val = amt;
+          applyBuff(S, t, key, A_DOT, amt, turn + e.turns - 1, turn, 0, u); break; }
         case 'heal':
-          val = doHeal(S, t, e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u]))); break;
+          val = doHeal(S, t, c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u]))); break;
         case 'rest': { // 休養型: 付与時の値をスナップショット
-          val = Math.floor(e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u])));
-          applyBuff(S, t, key, A_REGEN, val, turn + e.turns - 1, turn); break; }
+          val = Math.floor(c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u])));
+          applyBuff(S, t, key, A_REGEN, val, e.from ? e.from + e.turns - 1 : turn + e.turns - 1, turn, e.from || 0); break; } // from: 開始ターン(候補)
         case 'buff':
           val = e.ref != null ? e.f * effAttr(S, u, e.ref, turn) : e.v; // ref: 付与時スナップショット
           applyBuff(S, t, key, e.a, val, e.turns >= 99 ? 99 : turn + e.turns - 1, turn); break;
@@ -274,7 +284,7 @@ function fire(S, ctx, u, tac, turn, rng, log) {
   }
 }
 function tacRate(S, u, tac, turn) {
-  let r = tac.rate;
+  let r = tac.rate; if (tac.rateCmd !== undefined && (u === 0 || u === 3)) r = tac.rateCmd; // rateCmd: 大将時の発動率(候補。未指定なら通常と同じ)
   for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_RATE && S.bExp[j] >= turn) r += S.bAmt[j];
   return r < 0 ? 0 : r > 1 ? 1 : r;
 }
@@ -284,7 +294,7 @@ function prepare(fixture, teamA, teamB, rules) {
   const S = ctx.s; let i = 0;
   for (const team of [teamA, teamB]) for (const s of team.u) {
     const g = fixture.generals[s.g];
-    ctx.units.push({ tacs: [fixture.tactics[g.innate], fixture.tactics[s.t[0]], fixture.tactics[s.t[1]]] });
+    ctx.units.push({ tacs: [fixture.tactics[g.innate], fixture.tactics[s.t[0]], fixture.tactics[s.t[1]]] }); if (ctx.units[ctx.units.length - 1].tacs.some(t => t.kind === K_TURN)) ctx.hasTurn = true;
     S.t0[i] = g.troops; S.type[i] = g.type; S.level[i] = g.level || 0;
     S.base[i * 4] = g.atk; S.base[i * 4 + 1] = g.def; S.base[i * 4 + 2] = g.int; S.base[i * 4 + 3] = g.spd; i++;
   }
@@ -294,7 +304,7 @@ function prepare(fixture, teamA, teamB, rules) {
 function runBattle(ctx, seed, log) {
   const R = ctx.rules, S = ctx.s, U = ctx.units, rng = mulberry(seed);
   for (let i = 0; i < 6; i++) { S.troops[i] = S.t0[i]; S.wounded[i] = 0; S.dead[i] = 0; S.dealt[i] = 0; S.taken[i] = 0; S.healed[i] = 0; S.ew[i] = 0; }
-  S.bExp.fill(-1); S.bAttr.fill(-1); S.bKey.fill(0); S.bAmt.fill(0); S.prep.fill(0); S.cd.fill(0);
+  S.bExp.fill(-1); S.bAttr.fill(-1); S.bKey.fill(0); S.bAmt.fill(0); S.prep.fill(0); S.cd.fill(0); S.bFrom.fill(0); S.bSrc.fill(-1); S.lastTgt.fill(-1); S.hasDodge = false; S.hasDot = false;
   S.events = 0; S.unsup = 0; S.viol = 0; S.winner = 2; S.turns = 0;
   // 開戦前: 戦法枠(固有→追加1→追加2) × 武将順。付与時スナップショットで参照
   if (R.order === 'command-first') { // 候補ルール: 指揮(cmd)の戦法を先に、次にそれ以外の開戦前戦法
@@ -317,9 +327,10 @@ function runBattle(ctx, seed, log) {
       const tacs = U[u].tacs;
       if (hasState(S, u, A_STUN, t)) { S.prep[u * 3] = S.prep[u * 3 + 1] = S.prep[u * 3 + 2] = 0; if (log) log.push([t, u, -1, -1, 'stunned', -1, 0]); continue; }
       const silenced = hasState(S, u, A_SILENCE, t);
+      if (ctx.hasTurn) for (let s = 0; s < 3 && !over(S); s++) { const tac = tacs[s]; if (tac.kind === K_TURN && rng() < tacRate(S, u, tac, t)) fire(S, ctx, u, tac, t, rng, log); } // 毎ターン行動前(候補)
       for (let s = 0; s < 3 && !over(S); s++) {
         const tac = tacs[s], k = u * 3 + s;
-        if (tac.kind === K_PASSIVE || tac.kind === K_PURSUIT) continue;
+        if (tac.kind === K_PASSIVE || tac.kind === K_PURSUIT || tac.kind === K_TURN) continue;
         if (S.prep[k] > 0) { if (--S.prep[k] === 0) { fire(S, ctx, u, tac, t, rng, log); S.cd[k] = tac.cd; } continue; }
         if (S.cd[k] > 0) { S.cd[k]--; continue; }
         if (silenced) continue;
@@ -331,8 +342,8 @@ function runBattle(ctx, seed, log) {
       if (over(S)) break;
       if (!hasState(S, u, A_DISARM, t)) { // 通常攻撃
         if (pickTargets(S, u, 'e1', rng) === 1) {
-          const tg = S.tt[0];
-          const L = applyDamage(S, R, u, tg, dmg(S, R, u, tg, 0, 1, rng, t));
+          const tg = S.tt[0]; S.lastTgt[u] = tg;
+          const L = (S.hasDodge && dodged(S, tg, t, rng)) ? 0 : applyDamage(S, R, u, tg, dmg(S, R, u, tg, 0, 1, rng, t));
           if (log) log.push([t, u, -1, -1, 'atk', tg, L]);
         }
       }
@@ -347,10 +358,13 @@ function runBattle(ctx, seed, log) {
     // ターン終了: 休養型回復・負傷の経時変化
     for (let u = 0; u < 6; u++) {
       if (S.troops[u] <= 0) continue;
-      for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_REGEN && S.bExp[j] >= t) {
+      for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_REGEN && S.bExp[j] >= t && S.bFrom[j] <= t) {
         const h = doHeal(S, u, S.bAmt[j]); if (log && h) log.push([t, u, -1, -1, 'regen', u, h]);
       }
       if (R.injury.woundDecay > 0) { const d = Math.floor(S.wounded[u] * R.injury.woundDecay); S.wounded[u] -= d; S.dead[u] += d; }
+    }
+    if (S.hasDot) for (let u = 0; u < 6; u++) { // 継続ダメージ(候補): ターン終了時に付与時の値を与える
+      for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_DOT && S.bExp[j] >= t && S.troops[u] > 0) { const L = applyDamage(S, R, S.bSrc[j], u, Math.min(S.bAmt[j], S.troops[u])); if (log && L) log.push([t, S.bSrc[j], -1, -1, 'dot', u, L]); }
     }
   }
   const a = S.troops[0] <= 0, b = S.troops[3] <= 0;
@@ -654,7 +668,7 @@ function rulesFor(modelId, extra) { const m = MODEL_SETS[modelId]; if (!m) throw
 /* ---------- 公開 ---------- */
 const E = { ENGINE_VERSION, FIXTURE_VERSION, LEDGER, DEFAULT_RULES, makeRules, hash32, mulberry, now, makeFixture, prepare, runBattle, runTrials, runTrialsAsync,
   LEDGER_V2, MODEL_SETS, rulesFor, predictFloor, predictHeal, newAcc, mergeAcc, mkCtl, feasibility, canon, predictDamage, formulaStatus, extraTacticIds, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
-  _i: { dmg, effAttr, applyBuff, hasState, pct, A_ATK, A_DEF, A_INT, A_SPD, A_DEALT, A_TAKEN, A_REGEN, A_STUN, K_PASSIVE, K_ACTIVE, K_PREP, K_PURSUIT } };
+  _i: { dmg, effAttr, applyBuff, hasState, pct, A_ATK, A_DEF, A_INT, A_SPD, A_DEALT, A_TAKEN, A_REGEN, A_STUN, A_DODGE, A_DOT, K_PASSIVE, K_ACTIVE, K_PREP, K_PURSUIT, K_TURN } };
 G.ShinsenEngine = E;
 if (typeof module !== 'undefined' && module.exports) module.exports = E;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

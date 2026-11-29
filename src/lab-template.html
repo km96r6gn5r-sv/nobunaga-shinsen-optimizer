@@ -38,12 +38,24 @@ table{border-collapse:collapse;width:100%;min-width:620px;font-size:.82rem}td,th
 <div class="warn">公開資料は第三者の転記（出典: はてなの真戦攻略Wiki・SLGSIM等。各項目に出典URL。再利用許諾は未確認で、削除依頼には応じます）で、公式確定でも検証済みでもありません。取り込んだ値はすべて「未確認」で、既定では計算に使われません。公開実測の照合は参考で、式を検証済みにする根拠にはなりません。</div>
 <button id="evSample">第1便(同梱)を読み込む</button><button id="evImport" class="sub">取り込む</button><button id="evToReg" class="sub">下書きを登録欄へ送る</button><button id="evCompare" class="sub">モデル比較(v1/v2)</button>
 <textarea id="evText" rows="4" placeholder="public-evidence-0.1 のJSONを貼り付け"></textarea><div id="evout" class="out"></div></section>
+<section><h2>7. 研究モード（第3工程）: 戦法レベル・調整前後・矛盾の確認</h2>
+<div class="warn"><b>研究用資料の扱い:</b> このページには第2便などの研究用資料は含まれていません。貼り付けた内容は端末内でのみ処理され、保存・送信されません。研究モードは<b>承認済みの推薦ではなく</b>、未検証の公開資料と仮定に基づく試行です。</div>
+<textarea id="rcText" rows="4" placeholder="研究用資料(public-evidence-0.1形式)を貼り付け"></textarea>
+<button id="rcImport">取り込む</button>
+<div id="rcSummary" class="out"></div>
+<div id="rcControls" hidden>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><select id="rcLevel" style="width:auto"></select><select id="rcVersion" style="width:auto"><option value="current">版: 現行(掲載時点候補)</option><option value="earlier">版: 調整前(旧版があるもの)</option></select>
+<select id="rcPick" style="width:auto"><option value="">範囲の抽選: 指定しない(範囲のある効果は除外)</option><option value="min">範囲は最小で固定</option><option value="max">範囲は最大で固定</option></select></div>
+<label class="small"><input type="checkbox" id="rcPartial" checked> 部分モード: 対応できる効果だけ計算し、未対応の効果は除外(理由を表示)。オフ=厳格(1つでも未対応なら戦法ごと除外)</label>
+<div class="small">戦法ごとのレベル(「全体」=上の設定)。掲載されているのはLv1とLv10だけで、中間は補間しません。</div><div style="overflow-x:auto"><table id="rcTactics"></table></div>
+<button id="rcRun">研究モードで探索</button><button id="rcSens" class="sub">仮定への感度</button><button id="rcConf" class="sub">矛盾・調整前後を表示</button></div>
+<div id="rcOut" class="out"></div></section>
 <section><h2>5. 測定履歴（探索時間）</h2>
 <input id="device" placeholder="端末名(例: iPhone 15)" style="margin-bottom:4px"><div style="display:flex;gap:6px"><select id="charging"><option>充電: 不明</option><option>充電中</option><option>非充電</option></select><select id="lowpower"><option>低電力: 不明</option><option>低電力オン</option><option>低電力オフ</option></select></div>
 <button id="histCopy">履歴をコピー</button><button id="histClear" class="sub">履歴を消去</button><p id="histMsg" class="small" aria-live="polite"></p><p id="histInfo" class="small"></p><table id="histTable"></table>
 <textarea id="histText" rows="4" readonly placeholder="コピーに失敗したときはここに全文が出ます"></textarea></section>
 </main>
-<script>{{ENGINE}}</script><script>{{SEARCH2}}</script><script>{{REGISTRY}}</script><script>{{REPORT}}</script><script>{{EVIDENCE_JS}}</script>
+<script>{{ENGINE}}</script><script>{{SEARCH2}}</script><script>{{REGISTRY}}</script><script>{{REPORT}}</script><script>{{LEVELS}}</script><script>{{CATALOG}}</script><script>{{EVIDENCE_JS}}</script>
 <script type="application/json" id="evidence1">{{EVIDENCE_DATA}}</script>
 <script>document.getElementById('srMethod').innerHTML=ShinsenSearch2.METHODS.map(function(m){return '<option'+(m===ShinsenSearch2.RECOMMENDED?' selected':'')+'>'+m+(m===ShinsenSearch2.RECOMMENDED?' (推奨)':'')+'</option>'}).join('')</script>
 <script>{{LAB}}</script>
