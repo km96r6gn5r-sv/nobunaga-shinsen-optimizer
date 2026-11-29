@@ -1,0 +1,239 @@
+{
+ "note": "参考照合(公開実測・第三者資料)と合成世界での感度。どちらも昇格ゲートには使われない",
+ "publicEvidence": {
+  "models": {
+   "v1-baseline": {
+    "label": "基準(bench-v0.1 / 第1工程と同一)",
+    "compat": {
+     "advOk": true,
+     "disOk": true,
+     "summary": "有利 比=1.1166(著者予測基準)/1.1489(実測中立基準) 不利 比=0.8647/0.8896 (モデル 1.125/0.875、許容±0.03)",
+     "floorTest": [
+      {
+       "relation": "advantage",
+       "observedMean": 21,
+       "predicted": 21.09,
+       "within1": true
+      },
+      {
+       "relation": "disadvantage",
+       "observedMean": 16.67,
+       "predicted": 16.41,
+       "within1": true
+      }
+     ]
+    },
+    "floor": {
+     "hits": 7,
+     "n": 7,
+     "maxAbsErr": 1.63,
+     "lowTroopsFloorAt300": 5.63,
+     "skill": [
+      {
+       "name": "薙ぎ払い",
+       "observedMeanDamage": 12.9,
+       "predicted": 12.81,
+       "absErr": 0.09
+      },
+      {
+       "name": "腹中鱗甲",
+       "observedMeanDamage": 10.5,
+       "predicted": 10.66,
+       "absErr": 0.16
+      }
+     ]
+    },
+    "heal": {
+     "maxAbsErrPct": 28.8,
+     "mae": 31.5,
+     "rows": [
+      {
+       "troops": 261,
+       "observed": 173,
+       "predicted": 171.4,
+       "errPct": -0.9
+      },
+      {
+       "troops": 1000,
+       "observed": 222,
+       "predicted": 220.2,
+       "errPct": -0.8
+      },
+      {
+       "troops": 2000,
+       "observed": 289,
+       "predicted": 286.2,
+       "errPct": -1
+      },
+      {
+       "troops": 3500,
+       "observed": 342,
+       "predicted": 385.2,
+       "errPct": 12.6
+      },
+      {
+       "troops": 5000,
+       "observed": 376,
+       "predicted": 484.2,
+       "errPct": 28.8
+      }
+     ]
+    }
+   },
+   "v2-candidate": {
+    "label": "改善候補(第2工程・未検証)",
+    "compat": {
+     "advOk": true,
+     "disOk": true,
+     "summary": "有利 比=1.1166(著者予測基準)/1.1489(実測中立基準) 不利 比=0.8647/0.8896 (モデル 1.125/0.875、許容±0.03)",
+     "floorTest": [
+      {
+       "relation": "advantage",
+       "observedMean": 21,
+       "predicted": 21.09,
+       "within1": true
+      },
+      {
+       "relation": "disadvantage",
+       "observedMean": 16.67,
+       "predicted": 16.41,
+       "within1": true
+      }
+     ]
+    },
+    "floor": {
+     "hits": 7,
+     "n": 7,
+     "maxAbsErr": 1.63,
+     "lowTroopsFloorAt300": 11,
+     "skill": [
+      {
+       "name": "薙ぎ払い",
+       "observedMeanDamage": 12.9,
+       "predicted": 12.81,
+       "absErr": 0.09
+      },
+      {
+       "name": "腹中鱗甲",
+       "observedMeanDamage": 10.5,
+       "predicted": 10.66,
+       "absErr": 0.16
+      }
+     ]
+    },
+    "heal": {
+     "maxAbsErrPct": 0,
+     "mae": 0,
+     "rows": [
+      {
+       "troops": 261,
+       "observed": 173,
+       "predicted": 173,
+       "errPct": 0
+      },
+      {
+       "troops": 1000,
+       "observed": 222,
+       "predicted": 222,
+       "errPct": 0
+      },
+      {
+       "troops": 2000,
+       "observed": 289,
+       "predicted": 289,
+       "errPct": 0
+      },
+      {
+       "troops": 3500,
+       "observed": 342,
+       "predicted": 342,
+       "errPct": 0
+      },
+      {
+       "troops": 5000,
+       "observed": 376,
+       "predicted": 376,
+       "errPct": 0
+      }
+     ]
+    }
+   }
+  },
+  "loo": {
+   "rows": [
+    {
+     "troops": 261,
+     "observed": 173,
+     "predicted": 171.9,
+     "errPct": -0.7,
+     "note": ""
+    },
+    {
+     "troops": 1000,
+     "observed": 222,
+     "predicted": 222.3,
+     "errPct": 0.1,
+     "note": ""
+    },
+    {
+     "troops": 2000,
+     "observed": 289,
+     "predicted": 270,
+     "errPct": -6.6,
+     "note": ""
+    },
+    {
+     "troops": 3500,
+     "observed": 342,
+     "predicted": 332.5,
+     "errPct": -2.8,
+     "note": ""
+    },
+    {
+     "troops": 5000,
+     "observed": 376,
+     "predicted": 342,
+     "errPct": -9,
+     "note": "最終点は外挿(固定)になるため参考外"
+    }
+   ],
+   "looMaxAbsErrPctInterior": 6.6,
+   "linearMaxAbsErrPct": 28.8
+  },
+  "scope": "参考照合(公開実測・第三者資料)。昇格ゲートには使われない"
+ },
+ "sensitivity": [
+  {
+   "world": 0,
+   "top10Overlap": 6,
+   "v1VsV1OtherSeedOverlap": 0,
+   "sameTop1": false,
+   "v1Top10MeanScoreUnderV1": 95.64,
+   "v1Top10MeanScoreUnderV2": 96.86
+  },
+  {
+   "world": 1,
+   "top10Overlap": 4,
+   "v1VsV1OtherSeedOverlap": 0,
+   "sameTop1": false,
+   "v1Top10MeanScoreUnderV1": 95.76,
+   "v1Top10MeanScoreUnderV2": 95.84
+  },
+  {
+   "world": 2,
+   "top10Overlap": 4,
+   "v1VsV1OtherSeedOverlap": 0,
+   "sameTop1": false,
+   "v1Top10MeanScoreUnderV1": 97.52,
+   "v1Top10MeanScoreUnderV2": 97.26
+  },
+  {
+   "world": 3,
+   "top10Overlap": 5,
+   "v1VsV1OtherSeedOverlap": 0,
+   "sameTop1": false,
+   "v1Top10MeanScoreUnderV1": 95.21,
+   "v1Top10MeanScoreUnderV2": 94.83
+  }
+ ]
+}

@@ -20,6 +20,7 @@ table{border-collapse:collapse;width:100%;min-width:620px;font-size:.82rem}td,th
 <section><div class="warn"><b>注意：</b>登録できる実データ・戦報はあなたが用意したものだけです。このページは外部通信をしません。合成サンプルの結果は実ゲームの結果ではありません。</div></section>
 <section><h2>1. 計算式・パラメータの検証状況</h2><p id="fbanner" class="bad"></p><table id="ftable"></table>
 <p class="small">「検証済み」は、実ゲームの戦報で独立検証し監督が承認したものだけ。現時点では0件です。</p></section>
+<section><h2>1b. 改善候補モデル(v2)のパラメータ</h2><p class="small">基準(v1)は変更せず保存。v2は公開実測に基づく候補で、すべて未検証です。</p><table id="f2table"></table></section>
 <section><h2>2. 武将・戦法データの登録</h2>
 <button id="regSample">合成サンプルを読み込む</button><button id="regTemplate" class="sub">空のひな形</button><button id="regCheck" class="sub">検証して取り込む</button>
 <label class="small"><input type="checkbox" id="assumed"> 第三者実測(未検証)以下の根拠区分(仮定・未確認)も計算に採用する(合成サンプル用。既定は採用しない)</label>
@@ -29,9 +30,14 @@ table{border-collapse:collapse;width:100%;min-width:620px;font-size:.82rem}td,th
 <button id="cmpRun">比較する</button> <select id="cmpModel" style="width:auto"><option value="B">式Bで作った</option><option value="A">式Aで作った</option></select><button id="cmpSynth" class="sub">合成戦報で動作確認</button>
 <div id="cmpout" class="out"></div></section>
 <section><h2>4. 編成の探索</h2>
+<select id="srModel" style="margin-bottom:4px"><option value="v1-baseline" selected>計算モデル: v1 基準(既定・過去の結果と互換)</option><option value="v2-candidate">計算モデル: v2 改善候補(未検証)</option></select>
 <select id="srMethod"></select><select id="srBudget" style="margin-top:4px"><option value="8640">試合予算 8640(基準規模)</option><option value="25920" selected>試合予算 25920(既定)</option><option value="86400">試合予算 86400</option></select><input id="srSeed" type="number" value="42">
 <button id="srRun" class="run">探索する</button><button id="autoBench" class="run">3条件×3回を自動測定</button><button id="srCancel" class="sub" disabled>中断</button>
 <p class="small">自動測定: baseline・8640／推奨方式・25920／推奨方式・86400 を各3回（seed 42）。終わると履歴を自動でコピーします。</p><div id="srout" class="out"></div></section>
+<section><h2>6. 公開資料の取り込みとモデル比較（参考照合・昇格ゲート外）</h2>
+<div class="warn">公開資料は第三者の転記で、公式確定でも検証済みでもありません。取り込んだ値はすべて「未確認」で、既定では計算に使われません。公開実測の照合は参考で、式を検証済みにする根拠にはなりません。</div>
+<button id="evSample">第1便(同梱)を読み込む</button><button id="evImport" class="sub">取り込む</button><button id="evToReg" class="sub">下書きを登録欄へ送る</button><button id="evCompare" class="sub">モデル比較(v1/v2)</button>
+<textarea id="evText" rows="4" placeholder="public-evidence-0.1 のJSONを貼り付け"></textarea><div id="evout" class="out"></div></section>
 <section><h2>5. 測定履歴（探索時間）</h2>
 <input id="device" placeholder="端末名(例: iPhone 15)" style="margin-bottom:4px"><div style="display:flex;gap:6px"><select id="charging"><option>充電: 不明</option><option>充電中</option><option>非充電</option></select><select id="lowpower"><option>低電力: 不明</option><option>低電力オン</option><option>低電力オフ</option></select></div>
 <button id="histCopy">履歴をコピー</button><button id="histClear" class="sub">履歴を消去</button><p id="histMsg" class="small" aria-live="polite"></p><p id="histInfo" class="small"></p><table id="histTable"></table>
@@ -102,10 +108,12 @@ const DEFAULT_RULES = {
   rand: { mode: 'mul', amp: 0.045, abs: 8 },
   round: { mode: 'floor', at: 'final' },
   stack: 'add',
-  injury: { instantDead: 0.104, woundDecay: 0 },
-  heal: { kInt: 1.02, kTroops: 0.10 },
+  injury: { instantDead: 0.104, woundDecay: 0, end: null },
+  heal: { kInt: 1.02, kTroops: 0.10, curve: null },
+  level: { mode: 'none', points: [] },
+  order: 'slot',
   modelA: { kAttr: 1.37, kTroops: 0.037, c: 175 },
-  modelB: { floorN: 18.75, floorT: 20.5, floorRef: 1000, kTroops: 0.037, kAttr: 1.37 },
+  modelB: { floorN: 18.75, floorT: 20.5, floorRef: 1000, floorMin: 0, kTroops: 0.037, kAttr: 1.37 },
   modelS1: { kInt: 1.2, kTroops: 0.03, c: 0 },
   objective: { draw: 'troops' },
 };
@@ -128,7 +136,7 @@ function newState() {
   return {
     troops: new Float64Array(6), wounded: new Float64Array(6), dead: new Float64Array(6),
     dealt: new Float64Array(6), taken: new Float64Array(6), healed: new Float64Array(6), ew: new Float64Array(6),
-    t0: new Float64Array(6), base: new Float64Array(24), type: new Int8Array(6),
+    t0: new Float64Array(6), base: new Float64Array(24), type: new Int8Array(6), level: new Float64Array(6),
     bAttr: new Int8Array(6 * NB), bKey: new Int32Array(6 * NB), bAmt: new Float64Array(6 * NB), bExp: new Int16Array(6 * NB),
     prep: new Int8Array(18), cd: new Int8Array(18), ord: new Int8Array(6), tt: new Int8Array(6), tmp: new Int8Array(6),
     events: 0, unsup: 0, viol: 0, winner: 2, turns: 0, cs: 0,
@@ -158,6 +166,18 @@ function applyBuff(S, u, key, attr, amt, exp, turn) {
   if (slot < 0) slot = free >= 0 ? free : minK;
   S.bKey[slot] = key; S.bAttr[slot] = attr; S.bAmt[slot] = amt; S.bExp[slot] = exp;
 }
+function levelMult(R, L) { // 武将レベルによる属性項の補正。level未指定/modeがnoneなら1(基準と同一)
+  if (!L || !R.level || R.level.mode !== 'linear' || !R.level.points.length) return 1;
+  const p = R.level.points; if (L <= p[0][0]) return p[0][1]; if (L >= p[p.length - 1][0]) return p[p.length - 1][1];
+  for (let i = 1; i < p.length; i++) if (L <= p[i][0]) return p[i - 1][1] + (p[i][1] - p[i - 1][1]) * (L - p[i - 1][0]) / (p[i][0] - p[i - 1][0]);
+  return 1;
+}
+function healTroops(R, T) { // 回復式の兵力項。curve指定時は折れ線補間(最終点より先は外挿しない)、無ければ基準の線形
+  const c = R.heal.curve; if (!c || !c.length) return R.heal.kTroops * T;
+  if (T <= c[0][0]) return c[0][1] * (c[0][0] ? T / c[0][0] : 1); if (T >= c[c.length - 1][0]) return c[c.length - 1][1];
+  for (let i = 1; i < c.length; i++) if (T <= c[i][0]) return c[i - 1][1] + (c[i][1] - c[i - 1][1]) * (T - c[i - 1][0]) / (c[i][0] - c[i - 1][0]);
+  return 0;
+}
 function rnd(R, x) { return R.round.mode === 'floor' ? Math.floor(x) : R.round.mode === 'round' ? Math.round(x) : x; }
 
 /* kind: 0=通常攻撃 1=兵刃戦法 2=計略 */
@@ -169,8 +189,9 @@ function dmg(S, R, src, dst, kind, coef, rng, turn) {
     base = m.kInt * (effAttr(S, src, A_INT, turn) - effAttr(S, dst, A_INT, turn)) + m.kTroops * tr + m.c;
   } else {
     const diff = effAttr(S, src, A_ATK, turn) - effAttr(S, dst, A_DEF, turn);
-    if (R.physModel === 'A') { const m = R.modelA; base = m.kAttr * diff + m.kTroops * tr + m.c; }
-    else { const m = R.modelB; base = (kind === 0 ? m.floorN : m.floorT) * tr / m.floorRef + Math.max(0, m.kTroops * tr + m.kAttr * diff); }
+    const lm = levelMult(R, S.level[src]);
+    if (R.physModel === 'A') { const m = R.modelA; base = m.kAttr * diff * lm + m.kTroops * tr + m.c; }
+    else { const m = R.modelB; let fl = (kind === 0 ? m.floorN : m.floorT) * tr / m.floorRef; if (kind === 0 && m.floorMin && fl < m.floorMin) fl = m.floorMin; base = fl + Math.max(0, m.kTroops * tr + m.kAttr * diff * lm); }
   }
   if (base < 0) base = 0;
   if (R.round.at === 'base+final') base = rnd(R, base);
@@ -229,9 +250,9 @@ function fire(S, ctx, u, tac, turn, rng, log) {
         case 'phys': case 'strat':
           val = applyDamage(S, R, u, t, dmg(S, R, u, t, e.t === 'phys' ? 1 : 2, e.c, rng, turn)); break;
         case 'heal':
-          val = doHeal(S, t, e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + R.heal.kTroops * S.troops[u])); break;
+          val = doHeal(S, t, e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u]))); break;
         case 'rest': { // 休養型: 付与時の値をスナップショット
-          val = Math.floor(e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + R.heal.kTroops * S.troops[u]));
+          val = Math.floor(e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u])));
           applyBuff(S, t, key, A_REGEN, val, turn + e.turns - 1, turn); break; }
         case 'buff':
           val = e.ref != null ? e.f * effAttr(S, u, e.ref, turn) : e.v; // ref: 付与時スナップショット
@@ -255,7 +276,7 @@ function prepare(fixture, teamA, teamB, rules) {
   for (const team of [teamA, teamB]) for (const s of team.u) {
     const g = fixture.generals[s.g];
     ctx.units.push({ tacs: [fixture.tactics[g.innate], fixture.tactics[s.t[0]], fixture.tactics[s.t[1]]] });
-    S.t0[i] = g.troops; S.type[i] = g.type;
+    S.t0[i] = g.troops; S.type[i] = g.type; S.level[i] = g.level || 0;
     S.base[i * 4] = g.atk; S.base[i * 4 + 1] = g.def; S.base[i * 4 + 2] = g.int; S.base[i * 4 + 3] = g.spd; i++;
   }
   return ctx;
@@ -267,7 +288,9 @@ function runBattle(ctx, seed, log) {
   S.bExp.fill(-1); S.bAttr.fill(-1); S.bKey.fill(0); S.bAmt.fill(0); S.prep.fill(0); S.cd.fill(0);
   S.events = 0; S.unsup = 0; S.viol = 0; S.winner = 2; S.turns = 0;
   // 開戦前: 戦法枠(固有→追加1→追加2) × 武将順。付与時スナップショットで参照
-  for (let s = 0; s < 3; s++) for (let u = 0; u < 6; u++) {
+  if (R.order === 'command-first') { // 候補ルール: 指揮(cmd)の戦法を先に、次にそれ以外の開戦前戦法
+    for (const pass of [true, false]) for (let s = 0; s < 3; s++) for (let u = 0; u < 6; u++) { const tac = U[u].tacs[s]; if (tac.kind === K_PASSIVE && !!tac.cmd === pass) fire(S, ctx, u, tac, 0, rng, log); }
+  } else for (let s = 0; s < 3; s++) for (let u = 0; u < 6; u++) {
     const tac = U[u].tacs[s]; if (tac.kind === K_PASSIVE) fire(S, ctx, u, tac, 0, rng, log);
   }
   let t = 1;
@@ -323,6 +346,9 @@ function runBattle(ctx, seed, log) {
   }
   const a = S.troops[0] <= 0, b = S.troops[3] <= 0;
   S.winner = (a && b) ? 2 : a ? 1 : b ? 0 : 2;
+  if (R.injury.end) { // 候補: 終戦時に負傷兵の一部が戦死へ移る(勝敗別の率)。兵力(生存)は変えず、負傷/戦死の内訳だけが変わる
+    for (let u = 0; u < 6; u++) { const mine = u < 3 ? 0 : 1, res = S.winner === 2 ? 'draw' : S.winner === mine ? 'win' : 'loss', f = R.injury.end[res] || 0, d = Math.floor(S.wounded[u] * f); S.wounded[u] -= d; S.dead[u] += d; }
+  }
   let h = S.winner * 31 + S.turns;
   for (let i = 0; i < 6; i++) { h = hash32(h, S.troops[i] | 0); h = hash32(h, S.wounded[i] | 0); h = hash32(h, S.dead[i] | 0); }
   S.cs = hash32(h, S.events);
@@ -577,7 +603,7 @@ function syncEvalFn(fx, rules) { return (c, e, n, sb) => evalBlock(fx, rules, c,
 // p: {atk,def,int,troops,srcType,dstType,kind(0通常/1兵刃戦法/2計略),coef,dealtPct,takenPct}  rules: 式のモデル選択に使う
 function predictDamage(p, rules) {
   const R = mergeDeep(rules || DEFAULT_RULES, { rand: { mode: 'none' }, round: { at: 'none' } }), S = newState();
-  S.base[0] = p.atk || 0; S.base[1] = 0; S.base[2] = p.int || 0; S.type[0] = p.srcType || 0;
+  S.base[0] = p.atk || 0; S.base[1] = 0; S.level[0] = p.level || 0; S.base[2] = p.int || 0; S.type[0] = p.srcType || 0;
   S.base[4 + 1] = p.def || 0; S.base[4 + 2] = p.dstInt || 0; S.type[1] = p.dstType != null ? p.dstType : (p.srcType || 0);
   S.troops[0] = p.troops; S.troops[1] = 1;
   S.bAttr.fill(-1); S.bExp.fill(-1);
@@ -585,6 +611,10 @@ function predictDamage(p, rules) {
   if (p.takenPct) { S.bAttr[NB] = A_TAKEN; S.bAmt[NB] = p.takenPct; S.bExp[NB] = 99; }
   return dmg(S, R, 0, 1, p.kind || 0, p.coef == null ? 1 : p.coef, () => 0.5, 1);
 }
+function predictFloor(troops, kind, rules) { // 最低保証(床)の期待値。kind 0=通常攻撃 1=兵刃戦法(倍率前)
+  const m = (rules || DEFAULT_RULES).modelB; let fl = (kind ? m.floorT : m.floorN) * troops / m.floorRef; if (!kind && m.floorMin && fl < m.floorMin) fl = m.floorMin; return fl;
+}
+function predictHeal(p, rules) { const R = rules || DEFAULT_RULES; return p.c * (R.heal.kInt * p.int + healTroops(R, p.troops)); } // 乱数・丸め・上限なしの回復量
 // 計算式・パラメータの検証状況の集計。verifiedが0件なら「未検証の式を含む」を明示する
 function formulaStatus(ledger) {
   ledger = ledger || LEDGER; const by = { verified: 0, 'measured-unverified': 0, assumption: 0, unverified: 0 };
@@ -592,9 +622,29 @@ function formulaStatus(ledger) {
   return { counts: by, total: ledger.length, allVerified: by.verified === ledger.length,
     banner: by.verified === ledger.length ? '全パラメータ検証済み' : `未検証の式を含む（検証済み${by.verified}/${ledger.length}、第三者実測のみ${by['measured-unverified']}、仮定${by.assumption}、未確認${by.unverified}）。結果は実ゲームの予測として扱わないこと` };
 }
+/* ---------- 計算モデルの版管理(第2工程) ----------
+ * v1-baseline: bench-v0.1/第1工程と同一(既定。過去の検証結果との互換のため変更しない)
+ * v2-candidate: 公開実測(第1便)に基づく改善候補。すべて未検証で、既定にはしない。v1との比較で採否を判断する */
+const SRC2 = { floor: 'public-evidence-1: floor-20260705(sanguo-zhi.com/entry/damage-01)', heal: 'public-evidence-1: heal-20260707(sanguo-zhi.com/entry/damage-02)', compat: 'public-evidence-1: compat-20260711', cmd: '指揮/受動の別(public-evidence-1の戦法種別)' };
+function L2(id, value, tier, source, note) { return Object.assign(L(id, value, tier, source, 'v2-candidate', note), { modelSet: 'v2-candidate' }); }
+const LEDGER_V2 = [
+  L2('v2.modelB.floorMin', 11, T3, SRC2.floor, '通常攻撃の床の下限。「兵600以下で約11(範囲7〜14)」の報告のみ。現行の単純比例と食い違う可能性'),
+  L2('v2.level.points', '[[25,0.9],[50,1.44]]', AS, SRC2.floor, '属性項のレベル補正。「20台≈0.9」「Lv50≈1.44」の2点のみ。20台=Lv25と仮置き、範囲外は端の値(外挿しない)。補正がかかる項は仮説'),
+  L2('v2.heal.curve', '折れ線5点+原点', T3, SRC2.heal, '回復の兵力項。例(知略229・率66%)の5点から逆算。構造(率×(1.02×知略+兵力項))を仮定。最終点(5000)より先は外挿せず固定'),
+  L2('v2.injury.end', '{loss:0.29, draw:0.42, win:0}', UN, SRC2.heal, '終戦時の負傷→戦死率。値の意味(誰にかかる率か)は未確認で仮置き。勝利側は未確認のため0'),
+  L2('v2.order', 'command-first', AS, SRC2.cmd, '開戦前の処理順を「指揮→それ以外」とする候補。根拠は種別の存在のみで、順序の証拠は無い'),
+  L2('v2.compat', '1.125/0.875(基準と同じ)', T3, SRC2.compat, '公開22点は基準値と±2%以内で整合。分母(著者予測/実測中立)で比が揺れるため変更しない'),
+];
+const MODEL_SETS = {
+  'v1-baseline': { label: '基準(bench-v0.1 / 第1工程と同一)', overrides: {}, status: 'baseline' },
+  'v2-candidate': { label: '改善候補(第2工程・未検証)', status: 'unverified-candidate',
+    overrides: { modelB: { floorMin: 11 }, level: { mode: 'linear', points: [[25, 0.9], [50, 1.44]] },
+      heal: { curve: [[0, 0], [261, 28.54], [1000, 102.78], [2000, 204.3], [3500, 284.6], [5000, 336.12]] }, injury: { end: { loss: 0.29, draw: 0.42, win: 0 } }, order: 'command-first' } },
+};
+function rulesFor(modelId, extra) { const m = MODEL_SETS[modelId]; if (!m) throw new Error('unknown model set: ' + modelId); return mergeDeep(mergeDeep(DEFAULT_RULES, m.overrides), extra); }
 /* ---------- 公開 ---------- */
 const E = { ENGINE_VERSION, FIXTURE_VERSION, LEDGER, DEFAULT_RULES, makeRules, hash32, mulberry, now, makeFixture, prepare, runBattle, runTrials, runTrialsAsync,
-  newAcc, mergeAcc, mkCtl, feasibility, canon, predictDamage, formulaStatus, extraTacticIds, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
+  LEDGER_V2, MODEL_SETS, rulesFor, predictFloor, predictHeal, newAcc, mergeAcc, mkCtl, feasibility, canon, predictDamage, formulaStatus, extraTacticIds, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
   _i: { dmg, effAttr, applyBuff, hasState, pct, A_ATK, A_DEF, A_INT, A_SPD, A_DEALT, A_TAKEN, A_REGEN, A_STUN, K_PASSIVE, K_ACTIVE, K_PREP, K_PURSUIT } };
 G.ShinsenEngine = E;
 if (typeof module !== 'undefined' && module.exports) module.exports = E;
@@ -707,6 +757,7 @@ function validate(reg) {
   const m = reg.meta || {};
   for (const k of ['region', 'season', 'gameVersion', 'source', 'collectedAt']) if (!m[k]) err(`meta.${k} が未記入です(地域・シーズン・版・出典・調査日は必須)`);
   if (typeof m.synthetic !== 'boolean') err('meta.synthetic(true/false)が必要です。合成データはtrueにしてください');
+  if (m.costLimit != null && !(isNum(m.costLimit) && m.costLimit > 0)) err('meta.costLimit は正の数');
   const gen = reg.generals, tac = reg.tactics;
   if (!Array.isArray(gen) || !Array.isArray(tac)) { err('generals / tactics は配列である必要があります'); return { ok: false, errors, warns, stats: {} }; }
   const tids = new Set(), gids = new Set();
@@ -753,6 +804,7 @@ function validate(reg) {
     if (t.cd != null && t.cd > 8) err(`${w}: cd が大きすぎます(最大8)`);
     if (t.prep != null && t.kind === 'prep' && t.prep > 3) err(`${w}: prep が大きすぎます(最大3)`);
     if (t.name && typeof t.name !== 'string') err(`${w}: name は文字列`);
+    if (t.effectsReviewed != null && typeof t.effectsReviewed !== 'boolean') err(`${w}: effectsReviewed は true/false`);
     if (t.status && !['supported', 'unsupported'].includes(t.status)) err(`${w}: status は supported/unsupported`);
   });
   gen.forEach((g, i) => {
@@ -782,7 +834,9 @@ function toFixture(reg, opts) {
   const okT = new Map();
   for (const t of reg.tactics) {
     const unsup = t.status === 'unsupported' || t.fx.some(e => e.t === 'unsup');
-    if (unsup) coverage.tacticsExcluded.push({ id: t.id, name: t.name, reason: '非対応効果を含む(計算に入れられない)' });
+    if (t.effectsReviewed === false) coverage.tacticsExcluded.push({ id: t.id, name: t.name, reason: '効果の確認が未了(effectsReviewed=false)。効果なしとして計算しません' });
+    else if (!t.fx.length) coverage.tacticsExcluded.push({ id: t.id, name: t.name, reason: '効果が未設定(計算に入れられない)' });
+    else if (unsup) coverage.tacticsExcluded.push({ id: t.id, name: t.name, reason: '非対応効果を含む(計算に入れられない)' });
     else if (!opts.trusted.includes(t.tier)) coverage.tacticsExcluded.push({ id: t.id, name: t.name, reason: `根拠区分が ${t.tier}(採用: ${opts.trusted.join('/')})` });
     else { okT.set(t.id, t); coverage.tacticsIncluded.push(t.id); if (t.tier !== 'verified' && t.tier !== 'official') coverage.assumedIncluded.push(t.id); }
   }
@@ -796,7 +850,8 @@ function toFixture(reg, opts) {
   };
   const innateIds = new Set(reg.generals.map(g => g.innate));
   for (const g of reg.generals) {
-    if (!okT.has(g.innate)) { coverage.generalsExcluded.push({ id: g.id, name: g.name, reason: `固有戦法 ${g.innate} を採用できない` }); continue; }
+    if (!opts.trusted.includes(g.tier)) { coverage.generalsExcluded.push({ id: g.id, name: g.name, reason: `武将の根拠区分が ${g.tier}(採用: ${opts.trusted.join('/')})` }); continue; }
+    if (!okT.has(g.innate)) { const ex = coverage.tacticsExcluded.find(x => x.id === g.innate); coverage.generalsExcluded.push({ id: g.id, name: g.name, reason: `固有戦法 ${g.innate} を採用できない${ex ? '(' + ex.reason + ')' : ''}` }); continue; }
     gmap.set(g.id, gens.length); coverage.generalsIncluded.push(g.id);
     gens.push({ id: gens.length, extId: g.id, name: g.name, type: g.type, atk: g.atk, def: g.def, int: g.int, spd: g.spd, troops: g.troops, cost: g.cost, innate: addT(okT.get(g.innate), !okT.get(g.innate).extra) });
   }
@@ -805,7 +860,10 @@ function toFixture(reg, opts) {
     let val = 0; for (const e of t.fx) val += (e.t === 'phys' || e.t === 'strat') ? e.c : e.t === 'heal' ? 0.5 * (e.c || 0) : 0.4;
     t.val = val * (t.kind === 0 ? 1 : t.rate);
   }
-  const fx = { version: 'registry-' + (reg.meta.gameVersion || '?'), workload: 'registry', generals: gens, tactics, enemies: [], costLimit: opts.costLimit || 9, meta: reg.meta, coverage };
+  // コスト上限: 合成データのみ既定9。実データでは9を流用せず、指定(opts.costLimit / meta.costLimit)が無ければ制約なしとして警告する(実ゲームの値は正式確認後に設定)
+  const cl = opts.costLimit != null ? opts.costLimit : reg.meta.costLimit != null ? reg.meta.costLimit : reg.meta.synthetic ? 9 : Infinity;
+  if (!isFinite(cl) && !reg.meta.synthetic) coverage.notice.push('コスト上限が未設定です(実ゲームの値は未確認)。探索はコスト制約なしで行われ、実ゲームでは編成できない組み合わせを含み得ます');
+  const fx = { version: 'registry-' + (reg.meta.gameVersion || '?'), workload: 'registry', generals: gens, tactics, enemies: [], costLimit: cl, meta: reg.meta, coverage };
   coverage.feasibility = E.feasibility(fx, { costLimit: fx.costLimit });
   if (!coverage.feasibility.ok) coverage.notice.push('探索できません: ' + coverage.feasibility.reason);
   if (reg.meta.synthetic) coverage.notice.push('合成データ: 実ゲームの結果ではありません');
@@ -988,11 +1046,1111 @@ const API = { SCHEMA, GATE, MODELS, validateReport, isSyntheticOrigin, screenRep
 G.ShinsenReport = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
+</script><script>/* 第2工程: 公開資料(public-evidence-0.1)の取り込みと、公開実測との照合。
+ * 方針:
+ *  ・公開資料は第三者資料であり、取り込んだ値はすべて tier:'unverified'。検証済み・公式として扱わない。
+ *  ・武将マスター(Lv1・成長率・Lv50素値・兵種適性)と、戦闘時の実効値(レベル・兵種・兵力で決まる)を別データにする。
+ *  ・効果の確認が未了(effectsReviewed=false / registryReady=false)・エンジン未対応の効果は「非対応」とし、効果なしとして計算しない。
+ *  ・公開実測(publicExperiments)は report-0.1 とは別系統の「参考照合」。昇格ゲートには一切使わない(validationEligible=false)。 */
+(function (G) {
+'use strict';
+const E = G.ShinsenEngine || require('./engine.js');
+const R = G.ShinsenRegistry || require('./registry.js');
+const SCHEMA = 'public-evidence-0.1';
+const TYPE = { '足軽': 0, '騎兵': 1, '弓兵': 2, '鉄砲': 3 };
+const ATTR = { '武勇': 'atk', '統率': 'def', '知略': 'int', '速度': 'spd' };
+const KIND = { '能動': 'active', '指揮': 'passive', '受動': 'passive', '突撃': 'pursuit' };
+const TARGET = { '敵全体': 'e3', '敵1名': 'e1', '敵2名': 'e2' };
+const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+
+function validateEvidence(ev) {
+  const errors = [];
+  if (!ev || ev.schemaVersion !== SCHEMA) errors.push(`schemaVersion は "${SCHEMA}"`);
+  if (ev && ev.meta && ev.meta.synthetic !== false) errors.push('meta.synthetic=false(実在の公開資料)が必要');
+  for (const k of ['generals', 'tactics', 'publicExperiments']) if (ev && !Array.isArray(ev[k])) errors.push(`${k} は配列`);
+  return { ok: !errors.length, errors };
+}
+// レベル別の素値: Lv1 + 成長率×(Lv-1)。Lv50素値との整合を検査する(丸め誤差の範囲)
+function statsAtLevel(master, level) {
+  const o = {}; for (const jp in ATTR) o[ATTR[jp]] = +(master.lv1[jp] + master.growthPerLevel[jp] * (level - 1)).toFixed(2); return o;
+}
+function checkLv50(master) {
+  let max = 0; for (const jp in ATTR) max = Math.max(max, Math.abs(master.lv1[jp] + master.growthPerLevel[jp] * 49 - master.lv50Base[jp]));
+  return { maxDev: +max.toFixed(3), ok: max <= 0.3 };
+}
+// 戦法の効果をエンジンの効果列へ。変換できないものは理由を返し、戦法全体を非対応にする
+function convertEffects(t, level) {
+  const fx = [], why = [];
+  for (const e of t.effects || []) {
+    const rate = level === 1 ? e.rateLv1 : e.rateLv10;
+    if ((e.kind === 'phys' || e.kind === 'strat') && TARGET[e.targets] && isFinite(rate)) fx.push({ t: e.kind, tg: TARGET[e.targets], c: +(rate / 100).toFixed(4) });
+    else if (e.kind === 'heal') why.push(`回復の対象「${e.targets}」: 選択規則が未確認でエンジン未対応`);
+    else if (e.kind === 'continuous') why.push(`継続効果(${e.status}): エンジン未対応`);
+    else if (e.kind === 'attribute_debuff') why.push(`属性低下(対象「${e.targets}」・属性依存): 可変対象数・属性依存式・同一対象保持が未確認`);
+    else why.push(`効果 ${e.kind}(対象「${e.targets}」)は未対応`);
+  }
+  return { fx, why };
+}
+/* 取り込み: 公開資料 → マスターデータ + registry-0.1 の下書き + 変換記録。
+ * opts: level(武将Lv, 既定50), tacticLevel(1|10, 既定10), troops(既定5000), troopType(既定=適性の先頭。未選択を固定兵種と誤解しない旨を記録) */
+function importEvidence(ev, opts) {
+  opts = Object.assign({ level: 50, tacticLevel: 10, troops: 5000 }, opts);
+  const v = validateEvidence(ev); if (!v.ok) throw new Error('公開資料の形式エラー: ' + v.errors.join(' / '));
+  if (![1, 10].includes(opts.tacticLevel)) throw new Error('tacticLevel は 1 か 10(公開値が無い中間レベルは補間しません)');
+  const log = { generals: [], tactics: [], dropped: [], notes: [] };
+  const masters = ev.generals.map(g => ({ name: g.name, source: g.source, sourceUpdated: g.sourceUpdated, evidence: g.evidence, stars: g.stars, cost: g.cost, group: g.group, lv1: g.lv1, growthPerLevel: g.growthPerLevel, lv50Base: g.lv50Base, aptitude: g.troopBonus, innate: g.innate, lv50Check: checkLv50(g) }));
+  const reg = { schemaVersion: R.SCHEMA, meta: { region: 'JP(日本版向け攻略資料。サーバー/ビルド/シーズンは未確認)', season: '未確認', gameVersion: '未確認', source: ev.meta.title + '(第三者の公開資料の転記)', collectedAt: ev.meta.collectedAt, synthetic: false,
+    note: '公式確定・独立検証済みではない。全項目 tier=unverified。武将の実効能力値は Lv' + opts.level + '・装備/振り分けなしの素値からの計算' }, generals: [], tactics: [] };
+  let tid = 0; const tacId = () => 't' + String(++tid).padStart(3, '0');
+  // 戦法(能動)
+  for (const t of ev.tactics) {
+    const c = convertEffects(t, opts.tacticLevel), prep = t.prepTurns || 0, supported = !!c.fx.length && !c.why.length && t.registryReady !== false;
+    const id = tacId(), kind = KIND[t.kind] === 'active' && prep >= 1 ? 'prep' : KIND[t.kind];
+    const reasons = [...c.why]; if (t.registryReady === false) reasons.push('登録準備未了(registryReady=false: 処理順・式が未検証)');
+    // 変換できた効果があっても、registryReady=false の戦法は「未確認」として非対応扱い(効果なし扱いにはしない)
+    reg.tactics.push(Object.assign({ id, name: t.name, kind, tier: 'unverified', source: t.source, effectsReviewed: false, rank: t.rank, sourceUpdated: t.sourceUpdated,
+      rate: (t.activationPct || 0) / 100, allowedTypes: [0, 1, 2, 3], extra: true, text: (t.notes || '') + (reasons.length ? ' / ' + reasons.join(' / ') : ''),
+      status: 'unsupported', fx: [{ t: 'unsup', tg: 'self' }] }, prep >= 1 ? { prep } : {}, c.fx.length ? { draftFx: c.fx } : {}));
+    log.tactics.push({ name: t.name, id, kind: t.kind, convertedEffects: c.fx.length, reasons, status: supported ? '変換可能(ただし未検証・既定では採用しない)' : '非対応(効果は計算に入れない)' });
+  }
+  // 武将と固有戦法(効果の確認が未了なので固有は常に非対応。効果なしとしては扱わない)
+  masters.forEach((m, i) => {
+    const gid = 'g' + String(i + 1).padStart(3, '0'), ap = Object.keys(m.aptitude || {}), tp = opts.troopType != null ? opts.troopType : (ap.length ? TYPE[ap[0]] : 0);
+    const st = statsAtLevel(m, opts.level), ik = KIND[m.innate.kind] || 'passive', iid = tacId(), lvRate = (opts.tacticLevel === 1 ? m.innate.rateLv1Pct : m.innate.rateLv10Pct) / 100;
+    reg.tactics.push(Object.assign({ id: iid, name: m.innate.name, kind: ik, tier: 'unverified', source: m.source, effectsReviewed: m.innate.effectsReviewed === true, text: `固有戦法「${m.innate.name}」(${m.innate.kind})。効果は未確認のため計算に入れない`,
+      status: 'unsupported', fx: [{ t: 'unsup', tg: 'self' }], cmd: m.innate.kind === '指揮' }, ik === 'passive' ? {} : { rate: lvRate }));
+    reg.generals.push({ id: gid, name: m.name, type: tp, atk: st.atk, def: st.def, int: st.int, spd: st.spd, troops: opts.troops, cost: m.cost, innate: iid, tier: 'unverified', source: m.source, level: opts.level, aptitude: m.aptitude, sourceUpdated: m.sourceUpdated });
+    log.generals.push({ name: m.name, id: gid, troopType: ap.length ? `${ap[0]}(適性${JSON.stringify(m.aptitude)}の先頭を仮選択。固定兵種ではない)` : '未選択', lv50Check: m.lv50Check, innate: `${m.innate.name}(${m.innate.kind}) 効果未確認→非対応` });
+  });
+  const bad = masters.filter(m => !m.lv50Check.ok);
+  log.notes.push(`Lv50素値の整合: ${masters.length - bad.length}/${masters.length}名が「Lv1+成長率×49」と一致(最大差${Math.max(...masters.map(m => m.lv50Check.maxDev))})`);
+  log.notes.push('兵種適性(troopBonus)の数値の意味は未確認。使える兵種を確定しない。実効能力値はレベルと選択兵種・兵力で別に決める');
+  log.notes.push('全武将の固有戦法・全戦法が非対応のため、この下書きでは探索できない(未確認を効果なしとして計算しないため)');
+  log.dropped = ev.sourceCatalog ? ev.sourceCatalog.filter(s => /403|取得しない/.test(s.role)).map(s => ({ url: s.url, reason: s.role })) : [];
+  return { masters, registry: reg, log, experiments: ev.publicExperiments, handoff: ev.handoff || [] };
+}
+
+/* ---------- 公開実測との参考照合(ゲート外) ---------- */
+const within = (x, lo, hi) => x >= lo && x <= hi;
+function checkCompat(exp, rules) {
+  const rows = exp.groups.map(g => ({ troops: g.troops, attackerTroop: g.attackerTroop, relation: g.relation, floorTest: !!g.floorTest, n: g.values.length, mean: +mean(g.values).toFixed(2), authorNeutralPrediction: g.authorNeutralPrediction == null ? null : g.authorNeutralPrediction }));
+  const norm = rows.filter(r => !r.floorTest), by = (rel) => norm.filter(r => r.relation === rel);
+  const neutralMeasured = mean(by('neutral').map(r => r.mean)); // 同条件の中立2群(足軽・弓兵)の実測平均
+  const ratioPred = (rel) => mean(by(rel).map(r => r.mean / r.authorNeutralPrediction)), ratioMeas = (rel) => mean(by(rel).map(r => r.mean)) / neutralMeasured;
+  const adv = { vsAuthorPrediction: +ratioPred('advantage').toFixed(4), vsMeasuredNeutral: +ratioMeas('advantage').toFixed(4), model: rules.compat.adv }, dis = { vsAuthorPrediction: +ratioPred('disadvantage').toFixed(4), vsMeasuredNeutral: +ratioMeas('disadvantage').toFixed(4), model: rules.compat.dis };
+  const tol = 0.03, ok = (o) => Math.abs(o.vsAuthorPrediction - o.model) <= tol && Math.abs(o.vsMeasuredNeutral - o.model) <= tol;
+  const floorRows = rows.filter(r => r.floorTest).map(r => { const rel = r.relation === 'advantage' ? rules.compat.adv : rules.compat.dis, pred = E.predictFloor(r.troops, 0, rules) * rel; return { relation: r.relation, observedMean: r.mean, predicted: +pred.toFixed(2), within1: Math.abs(pred - r.mean) <= 1 }; });
+  return { id: exp.id, rows, adv, dis, neutralMeasured: +neutralMeasured.toFixed(2), advOk: ok(adv), disOk: ok(dis), floorRows,
+    summary: `有利 比=${adv.vsAuthorPrediction}(著者予測基準)/${adv.vsMeasuredNeutral}(実測中立基準) 不利 比=${dis.vsAuthorPrediction}/${dis.vsMeasuredNeutral} (モデル ${rules.compat.adv}/${rules.compat.dis}、許容±${tol})`,
+    caveat: '著者の中立予測は実測ではない。比は分母の取り方で±2%揺れるため、係数の確定には使わない。能力値を逆算して戦報を作らない' };
+}
+function checkFloor(exp, rules) {
+  const pts = exp.floorNormalSummary.map(p => { const t = p.troops || p.troopsUpper, pred = E.predictFloor(t, 0, rules), c = p.approx != null ? p.approx : p.authorEstimatedFloor; return { troops: t, upperBound: !!p.troopsUpper, observedApprox: c, range: p.range, predicted: +pred.toFixed(2), inRange: within(pred, p.range[0], p.range[1]), absErr: +Math.abs(pred - c).toFixed(2) }; });
+  const low = E.predictFloor(300, 0, rules);
+  const skill = exp.floorSkillExamples.map(x => { const pred = E.predictFloor(x.troops, 1, rules) * x.ratePct / 100; return { name: x.name, observedMeanDamage: x.reportedMeanDamage, predicted: +pred.toFixed(2), absErr: +Math.abs(pred - x.reportedMeanDamage).toFixed(2) }; });
+  return { id: exp.id, points: pts, hits: pts.filter(p => p.inRange).length, n: pts.length, skill, maxAbsErr: Math.max(...pts.map(p => p.absErr)), lowTroopsFloorAt300: +low.toFixed(2),
+    note: '「兵600以下で約11」の報告があるのに、比例の床は兵300で' + low.toFixed(1) + '。下限(floorMin)の有無で差が出る領域は測定点が少ない' };
+}
+function checkHeal(exp, rules) {
+  const h = exp.healingExample, rate = h.ratePct / 100, rows = h.points.map(p => { const pred = E.predictHeal({ c: rate, int: h.intellect, troops: p.troops }, rules); return { troops: p.troops, observed: p.healing, predicted: +pred.toFixed(1), errPct: +((pred / p.healing - 1) * 100).toFixed(1) }; });
+  return { id: exp.id, rows, maxAbsErrPct: Math.max(...rows.map(r => Math.abs(r.errPct))), mae: +mean(rows.map(r => Math.abs(r.predicted - r.observed))).toFixed(1), comment: h.comment };
+}
+// 補間モデルの外挿的な妥当性: 1点を抜いて(leave-one-out)残りの点から予測。自分が使った点での一致を「検証」にしないため
+function looHeal(exp, rules) {
+  const h = exp.healingExample, rate = h.ratePct / 100, g = h.points.map(p => [p.troops, p.healing / rate - rules.heal.kInt * h.intellect]), pts = [[0, 0], ...g], out = [];
+  for (let k = 1; k < pts.length; k++) {
+    const kn = pts.filter((_, i) => i !== k), R2 = E.makeRules({ heal: { curve: kn } }), pred = E.predictHeal({ c: rate, int: h.intellect, troops: pts[k][0] }, R2), obs = h.points[k - 1].healing;
+    out.push({ troops: pts[k][0], observed: obs, predicted: +pred.toFixed(1), errPct: +((pred / obs - 1) * 100).toFixed(1), note: k === pts.length - 1 ? '最終点は外挿(固定)になるため参考外' : '' });
+  }
+  const lin = h.points.map(p => Math.abs(E.predictHeal({ c: rate, int: h.intellect, troops: p.troops }, E.makeRules()) / p.healing - 1) * 100);
+  const inner = out.filter(r => !r.note); return { rows: out, looMaxAbsErrPctInterior: Math.max(...inner.map(r => Math.abs(r.errPct))), linearMaxAbsErrPct: +Math.max(...lin).toFixed(1) };
+}
+// 2つのモデルを公開実測で比較(参考)。modelIds: ['v1-baseline','v2-candidate']
+function compareModels(ev, modelIds) {
+  const by = Object.fromEntries(ev.publicExperiments.map(e => [e.id, e])), out = { models: {}, loo: looHeal(by['heal-20260707'], E.rulesFor('v1-baseline')), scope: '参考照合(公開実測・第三者資料)。昇格ゲートには使われない' };
+  for (const id of modelIds || ['v1-baseline', 'v2-candidate']) {
+    const rules = E.rulesFor(id), c = checkCompat(by['compat-20260711'], rules), f = checkFloor(by['floor-20260705'], rules), h = checkHeal(by['heal-20260707'], rules);
+    out.models[id] = { label: E.MODEL_SETS[id].label, compat: { advOk: c.advOk, disOk: c.disOk, summary: c.summary, floorTest: c.floorRows }, floor: { hits: f.hits, n: f.n, maxAbsErr: f.maxAbsErr, lowTroopsFloorAt300: f.lowTroopsFloorAt300, skill: f.skill }, heal: { maxAbsErrPct: h.maxAbsErrPct, mae: h.mae, rows: h.rows } };
+  }
+  return out;
+}
+const API = { SCHEMA, validateEvidence, statsAtLevel, checkLv50, importEvidence, checkCompat, checkFloor, checkHeal, looHeal, compareModels };
+G.ShinsenEvidence = API;
+if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script>
+<script type="application/json" id="evidence1">{
+  "schemaVersion": "public-evidence-0.1",
+  "meta": {
+    "title": "信長の野望 真戦：公開資料収集 第1便",
+    "collectedAt": "2026-11-29",
+    "target": "JP",
+    "purpose": "第1工程後のデータ登録・検証",
+    "synthetic": false,
+    "validationEligible": false,
+    "notes": [
+      "公開ページに掲載された情報を事実値のみ選択的に転記した調査資料。公式確定・独立検証済みではない。",
+      "地域は日本版向け攻略資料という意味。各個別測定の正確なサーバー、ゲームビルド、シーズンは未確認。",
+      "register-0.1/report-0.1には直接流さず、根拠確認、版の照合、必須条件の確認後に変換する。",
+      "入手したダメージ個別値22個は攻撃イベントの公開値であり、独立戦報としては0件。生ログ全体と再利用許諾が確認できないため昇格判定に使用しない。",
+      "作品の画像・長文説明・攻略サイトの全データの転載は行っていない。公開サイトへの無断一括転載は行わない。"
+    ]
+  },
+  "generals": [
+    {
+      "name": "織田信長",
+      "source": "https://www.sanguo-zhi.com/wiki/general/odanobunaga/",
+      "sourceUpdated": "2026-11-20",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "stars": 5,
+      "cost": 7,
+      "group": "織田",
+      "lv1": {
+        "武勇": 88,
+        "知略": 95,
+        "統率": 99,
+        "速度": 57,
+        "政務": 100,
+        "魅力": 86
+      },
+      "growthPerLevel": {
+        "武勇": 1.49,
+        "知略": 1.63,
+        "統率": 2.7,
+        "速度": 1.08,
+        "政務": 3,
+        "魅力": 1.85
+      },
+      "lv50Base": {
+        "武勇": 161,
+        "知略": 174.9,
+        "統率": 231.3,
+        "速度": 109.9,
+        "政務": 247,
+        "魅力": 176.7
+      },
+      "troopBonus": {
+        "鉄砲": 2
+      },
+      "innate": {
+        "name": "新生",
+        "kind": "指揮",
+        "rateLv1Pct": 100,
+        "rateLv10Pct": 100,
+        "effectsReviewed": false
+      },
+      "runtimeStats": null,
+      "selectedTroopType": null,
+      "troops": null,
+      "traits": null
+    },
+    {
+      "name": "武田信玄",
+      "source": "https://www.sanguo-zhi.com/wiki/general/takedashingen/",
+      "sourceUpdated": "2026-10-22",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "stars": 5,
+      "cost": 7,
+      "group": "武田",
+      "lv1": {
+        "武勇": 89,
+        "知略": 96,
+        "統率": 100,
+        "速度": 73,
+        "政務": 95,
+        "魅力": 85
+      },
+      "growthPerLevel": {
+        "武勇": 2.08,
+        "知略": 2,
+        "統率": 2.09,
+        "速度": 1.34,
+        "政務": 2.61,
+        "魅力": 1.79
+      },
+      "lv50Base": {
+        "武勇": 190.9,
+        "知略": 194,
+        "統率": 202.4,
+        "速度": 138.7,
+        "政務": 222.9,
+        "魅力": 172.7
+      },
+      "troopBonus": {
+        "騎兵": 2
+      },
+      "innate": {
+        "name": "風林火山",
+        "kind": "指揮",
+        "rateLv1Pct": 100,
+        "rateLv10Pct": 100,
+        "effectsReviewed": false
+      },
+      "runtimeStats": null,
+      "selectedTroopType": null,
+      "troops": null,
+      "traits": null
+    },
+    {
+      "name": "豊臣秀吉",
+      "source": "https://www.sanguo-zhi.com/wiki/general/toyotomihideyoshi/",
+      "sourceUpdated": "2026-10-22",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "stars": 5,
+      "cost": 7,
+      "group": "豊臣",
+      "lv1": {
+        "武勇": 81,
+        "知略": 98,
+        "統率": 96,
+        "速度": 44,
+        "政務": 97,
+        "魅力": 92
+      },
+      "growthPerLevel": {
+        "武勇": 0.61,
+        "知略": 2.66,
+        "統率": 1.72,
+        "速度": 0.76,
+        "政務": 2.65,
+        "魅力": 2.34
+      },
+      "lv50Base": {
+        "武勇": 110.9,
+        "知略": 228.3,
+        "統率": 180.3,
+        "速度": 81.2,
+        "政務": 226.8,
+        "魅力": 206.7
+      },
+      "troopBonus": {
+        "鉄砲": 2,
+        "弓兵": 2
+      },
+      "innate": {
+        "name": "千成瓢箪",
+        "kind": "指揮",
+        "rateLv1Pct": 100,
+        "rateLv10Pct": 100,
+        "effectsReviewed": false
+      },
+      "runtimeStats": null,
+      "selectedTroopType": null,
+      "troops": null,
+      "traits": null
+    },
+    {
+      "name": "徳川家康",
+      "source": "https://www.sanguo-zhi.com/wiki/general/tokugawaieyasu/",
+      "sourceUpdated": "2026-10-22",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "stars": 5,
+      "cost": 7,
+      "group": "徳川",
+      "lv1": {
+        "武勇": 87,
+        "知略": 90,
+        "統率": 99,
+        "速度": 31,
+        "政務": 98,
+        "魅力": 88
+      },
+      "growthPerLevel": {
+        "武勇": 1.39,
+        "知略": 1.61,
+        "統率": 2.7,
+        "速度": 0.62,
+        "政務": 2.68,
+        "魅力": 1.89
+      },
+      "lv50Base": {
+        "武勇": 155.1,
+        "知略": 168.9,
+        "統率": 231.3,
+        "速度": 61.4,
+        "政務": 229.3,
+        "魅力": 180.6
+      },
+      "troopBonus": {
+        "足軽": 2,
+        "弓兵": 2
+      },
+      "innate": {
+        "name": "三河魂",
+        "kind": "指揮",
+        "rateLv1Pct": 100,
+        "rateLv10Pct": 100,
+        "effectsReviewed": false
+      },
+      "runtimeStats": null,
+      "selectedTroopType": null,
+      "troops": null,
+      "traits": null
+    },
+    {
+      "name": "本多忠勝",
+      "source": "https://www.sanguo-zhi.com/wiki/general/hondatadakatsu/",
+      "sourceUpdated": "2026-10-22",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "stars": 5,
+      "cost": 7,
+      "group": "徳川",
+      "lv1": {
+        "武勇": 98,
+        "知略": 79,
+        "統率": 85,
+        "速度": 43,
+        "政務": 60,
+        "魅力": 67
+      },
+      "growthPerLevel": {
+        "武勇": 2.68,
+        "知略": 0.75,
+        "統率": 1.71,
+        "速度": 0.78,
+        "政務": 0.83,
+        "魅力": 0.96
+      },
+      "lv50Base": {
+        "武勇": 229.3,
+        "知略": 115.8,
+        "統率": 168.8,
+        "速度": 81.2,
+        "政務": 100.7,
+        "魅力": 114
+      },
+      "troopBonus": {
+        "足軽": 2
+      },
+      "innate": {
+        "name": "古今独歩",
+        "kind": "受動",
+        "rateLv1Pct": 100,
+        "rateLv10Pct": 100,
+        "effectsReviewed": false
+      },
+      "runtimeStats": null,
+      "selectedTroopType": null,
+      "troops": null,
+      "traits": null
+    },
+    {
+      "name": "本多正信",
+      "source": "https://www.sanguo-zhi.com/wiki/general/hondamasanobu/",
+      "sourceUpdated": "2026-10-22",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "stars": 5,
+      "cost": 5,
+      "group": "徳川",
+      "lv1": {
+        "武勇": 29,
+        "知略": 92,
+        "統率": 29,
+        "速度": 48,
+        "政務": 93,
+        "魅力": 91
+      },
+      "growthPerLevel": {
+        "武勇": 0.28,
+        "知略": 2.04,
+        "統率": 1.11,
+        "速度": 0.78,
+        "政務": 2.33,
+        "魅力": 2.31
+      },
+      "lv50Base": {
+        "武勇": 42.7,
+        "知略": 192,
+        "統率": 83.4,
+        "速度": 86.2,
+        "政務": 207.2,
+        "魅力": 204.2
+      },
+      "troopBonus": {
+        "弓兵": 2
+      },
+      "innate": {
+        "name": "非常の器",
+        "kind": "指揮",
+        "rateLv1Pct": 100,
+        "rateLv10Pct": 100,
+        "effectsReviewed": false
+      },
+      "runtimeStats": null,
+      "selectedTroopType": null,
+      "troops": null,
+      "traits": null
+    },
+    {
+      "name": "黒田官兵衛",
+      "source": "https://www.sanguo-zhi.com/wiki/general/kurodakanbee/",
+      "sourceUpdated": "2026-10-22",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "stars": 5,
+      "cost": 7,
+      "group": "豊臣",
+      "lv1": {
+        "武勇": 78,
+        "知略": 98,
+        "統率": 87,
+        "速度": 41,
+        "政務": 84,
+        "魅力": 78
+      },
+      "growthPerLevel": {
+        "武勇": 0.72,
+        "知略": 2.67,
+        "統率": 1.63,
+        "速度": 0.55,
+        "政務": 1.51,
+        "魅力": 1.45
+      },
+      "lv50Base": {
+        "武勇": 113.3,
+        "知略": 228.8,
+        "統率": 166.9,
+        "速度": 68,
+        "政務": 158,
+        "魅力": 149.1
+      },
+      "troopBonus": {
+        "鉄砲": 2
+      },
+      "innate": {
+        "name": "水の如し",
+        "kind": "受動",
+        "rateLv1Pct": 100,
+        "rateLv10Pct": 100,
+        "effectsReviewed": false
+      },
+      "runtimeStats": null,
+      "selectedTroopType": null,
+      "troops": null,
+      "traits": null
+    },
+    {
+      "name": "山県昌景",
+      "source": "https://www.sanguo-zhi.com/wiki/general/yamagatamasakage/",
+      "sourceUpdated": "2026-11-20",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "stars": 5,
+      "cost": 7,
+      "group": "武田",
+      "lv1": {
+        "武勇": 96,
+        "知略": 81,
+        "統率": 93,
+        "速度": 79,
+        "政務": 70,
+        "魅力": 62
+      },
+      "growthPerLevel": {
+        "武勇": 2.61,
+        "知略": 1.19,
+        "統率": 1.55,
+        "速度": 1.69,
+        "政務": 0.77,
+        "魅力": 0.88
+      },
+      "lv50Base": {
+        "武勇": 223.9,
+        "知略": 139.3,
+        "統率": 168.9,
+        "速度": 161.8,
+        "政務": 107.7,
+        "魅力": 105.1
+      },
+      "troopBonus": {
+        "騎兵": 3
+      },
+      "innate": {
+        "name": "武田之赤備",
+        "kind": "受動",
+        "rateLv1Pct": 100,
+        "rateLv10Pct": 100,
+        "effectsReviewed": false
+      },
+      "runtimeStats": null,
+      "selectedTroopType": null,
+      "troops": null,
+      "traits": null
+    },
+    {
+      "name": "前田慶次",
+      "source": "https://www.sanguo-zhi.com/wiki/general/maedakeiji/",
+      "sourceUpdated": "2026-10-22",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "stars": 5,
+      "cost": 6,
+      "group": "織田",
+      "lv1": {
+        "武勇": 93,
+        "知略": 71,
+        "統率": 64,
+        "速度": 63,
+        "政務": 33,
+        "魅力": 56
+      },
+      "growthPerLevel": {
+        "武勇": 2.31,
+        "知略": 1.24,
+        "統率": 1.66,
+        "速度": 1.22,
+        "政務": 0.37,
+        "魅力": 0.61
+      },
+      "lv50Base": {
+        "武勇": 206.2,
+        "知略": 131.8,
+        "統率": 145.3,
+        "速度": 122.8,
+        "政務": 51.1,
+        "魅力": 85.9
+      },
+      "troopBonus": {
+        "騎兵": 2,
+        "鉄砲": 2
+      },
+      "innate": {
+        "name": "天下御免",
+        "kind": "突撃",
+        "rateLv1Pct": 35,
+        "rateLv10Pct": 65,
+        "effectsReviewed": false
+      },
+      "runtimeStats": null,
+      "selectedTroopType": null,
+      "troops": null,
+      "traits": null
+    },
+    {
+      "name": "ねね",
+      "source": "https://www.sanguo-zhi.com/wiki/general/nene/",
+      "sourceUpdated": "2026-11-20",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "stars": 5,
+      "cost": 6,
+      "group": "豊臣",
+      "lv1": {
+        "武勇": 48,
+        "知略": 80,
+        "統率": 77,
+        "速度": 42,
+        "政務": 74,
+        "魅力": 76
+      },
+      "growthPerLevel": {
+        "武勇": 0.2,
+        "知略": 2.02,
+        "統率": 1.53,
+        "速度": 0.39,
+        "政務": 1.58,
+        "魅力": 1.52
+      },
+      "lv50Base": {
+        "武勇": 57.8,
+        "知略": 179,
+        "統率": 152,
+        "速度": 61.1,
+        "政務": 151.4,
+        "魅力": 150.5
+      },
+      "troopBonus": {
+        "弓兵": 2
+      },
+      "innate": {
+        "name": "比翼連理",
+        "kind": "指揮",
+        "rateLv1Pct": 100,
+        "rateLv10Pct": 100,
+        "effectsReviewed": false
+      },
+      "runtimeStats": null,
+      "selectedTroopType": null,
+      "troops": null,
+      "traits": null
+    }
+  ],
+  "tactics": [
+    {
+      "name": "所向無敵",
+      "source": "https://www.sanguo-zhi.com/wiki/tactic/tr002/",
+      "sourceUpdated": "2026-10-26",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "rank": "S",
+      "kind": "能動",
+      "activationPct": 30,
+      "prepTurns": 1,
+      "effects": [
+        {
+          "kind": "phys",
+          "targets": "敵全体",
+          "rateLv1": 127,
+          "rateLv10": 254
+        }
+      ],
+      "notes": "準備後の全体攻撃。処理順等は未検証",
+      "registryReady": false
+    },
+    {
+      "name": "奇策縦横",
+      "source": "https://www.sanguo-zhi.com/wiki/tactic/tr029/",
+      "sourceUpdated": "2026-10-26",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "rank": "S",
+      "kind": "能動",
+      "activationPct": 30,
+      "prepTurns": 1,
+      "effects": [
+        {
+          "kind": "strat",
+          "targets": "敵全体",
+          "rateLv1": 127,
+          "rateLv10": 254,
+          "attribute": "知略"
+        }
+      ],
+      "notes": "準備後の全体攻撃。計略式未検証",
+      "registryReady": false
+    },
+    {
+      "name": "紅蓮の炎",
+      "source": "https://www.sanguo-zhi.com/wiki/tactic/tr013/",
+      "sourceUpdated": "2026-10-26",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "rank": "S",
+      "kind": "能動",
+      "activationPct": 35,
+      "prepTurns": 1,
+      "effects": [
+        {
+          "kind": "strat",
+          "targets": "敵全体",
+          "rateLv1": 52,
+          "rateLv10": 104,
+          "attribute": "知略"
+        },
+        {
+          "kind": "continuous",
+          "status": "火傷",
+          "durationTurns": 2,
+          "rateLv1": 37,
+          "rateLv10": 74,
+          "attribute": "知略"
+        }
+      ],
+      "notes": "継続ダメージは現エンジンでは未対応、除外",
+      "registryReady": false
+    },
+    {
+      "name": "陣形崩し",
+      "source": "https://www.sanguo-zhi.com/wiki/tactic/tr001/",
+      "sourceUpdated": "2026-10-26",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "rank": "S",
+      "kind": "能動",
+      "activationPct": 35,
+      "prepTurns": 1,
+      "effects": [
+        {
+          "kind": "attribute_debuff",
+          "targets": "敵2〜3名",
+          "attributes": [
+            "統率",
+            "知略"
+          ],
+          "amountLv1": 24,
+          "amountLv10": 48,
+          "attribute": "武勇",
+          "durationTurns": 2
+        },
+        {
+          "kind": "phys",
+          "targets": "同じ対象",
+          "rateLv1": 51,
+          "rateLv10": 102
+        }
+      ],
+      "notes": "可変対象数・属性依存式・同一対象保持は未確認",
+      "registryReady": false
+    },
+    {
+      "name": "有備無患",
+      "source": "https://www.sanguo-zhi.com/wiki/tactic/tr039/",
+      "sourceUpdated": "2026-06-20",
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "rank": "A",
+      "kind": "能動",
+      "activationPct": 45,
+      "prepTurns": 0,
+      "effects": [
+        {
+          "kind": "heal",
+          "targets": "自軍2名",
+          "rateLv1": 54,
+          "rateLv10": 108,
+          "attribute": "知略"
+        }
+      ],
+      "notes": "2名の選択規則、回復上限曲線は未検証",
+      "registryReady": false
+    },
+    {
+      "name": "刺突",
+      "source": "https://nobunaga.slgsim.com/skill/shitotsu",
+      "sourceUpdated": null,
+      "evidence": "third_party_reference",
+      "tier": "unverified",
+      "rank": "B",
+      "kind": "能動",
+      "activationPct": 40,
+      "prepTurns": 0,
+      "effects": [
+        {
+          "kind": "continuous",
+          "status": "潰走",
+          "targets": "敵1名",
+          "durationTurns": 3,
+          "rateLv1": 35,
+          "rateLv10": 70,
+          "attribute": "武勇"
+        }
+      ],
+      "notes": "持続ダメージは未対応。S1掲載",
+      "registryReady": false
+    }
+  ],
+  "publicExperiments": [
+    {
+      "id": "compat-20260711",
+      "source": "https://www.sanguo-zhi.com/entry/heishu-aisho-keisu-jissoku/",
+      "published": "2026-07-11",
+      "evidence": "third_party_measured",
+      "validationEligible": false,
+      "reportedBattles": 22,
+      "conditions": {
+        "attacker": "ねね Lv45",
+        "defenderTroop": "弓兵",
+        "turn": 1,
+        "kind": "normal",
+        "morale": "100以上",
+        "equipmentAndStats": "固定（実効武勇・防御側統率の数値は本文にない）",
+        "gameVersion": null,
+        "season": null
+      },
+      "groups": [
+        {
+          "troops": 8000,
+          "attackerTroop": "騎兵",
+          "relation": "advantage",
+          "values": [
+            314,
+            296,
+            317,
+            307,
+            317
+          ],
+          "authorNeutralPrediction": 277.8
+        },
+        {
+          "troops": 8000,
+          "attackerTroop": "鉄砲",
+          "relation": "disadvantage",
+          "values": [
+            243,
+            252,
+            238,
+            235,
+            233
+          ],
+          "authorNeutralPrediction": 277.8
+        },
+        {
+          "troops": 8000,
+          "attackerTroop": "足軽",
+          "relation": "neutral",
+          "values": [
+            274,
+            271,
+            259
+          ],
+          "authorNeutralPrediction": 271.7
+        },
+        {
+          "troops": 8000,
+          "attackerTroop": "弓兵",
+          "relation": "neutral",
+          "values": [
+            273,
+            264,
+            279
+          ],
+          "authorNeutralPrediction": 278.4
+        },
+        {
+          "troops": 1000,
+          "attackerTroop": "騎兵",
+          "relation": "advantage",
+          "values": [
+            21,
+            21,
+            21
+          ],
+          "floorTest": true
+        },
+        {
+          "troops": 1000,
+          "attackerTroop": "鉄砲",
+          "relation": "disadvantage",
+          "values": [
+            16,
+            17,
+            17
+          ],
+          "floorTest": true
+        }
+      ],
+      "authorProposal": {
+        "adv": 1.125,
+        "dis": 0.875,
+        "appliesToFloor": true,
+        "stratApplicability": "同様と著者は述べるが詳細別記事予定、当記事内の個別実測なし"
+      },
+      "limits": [
+        "予測値を実測中立値として扱わない",
+        "バフ併用、レベル効果、相性と被ダメージ補正の合成は別検証"
+      ]
+    },
+    {
+      "id": "floor-20260705",
+      "source": "https://www.sanguo-zhi.com/entry/damage-01/",
+      "published": "2026-07-05",
+      "updated": "2026-07-07",
+      "evidence": "third_party_measured_aggregate",
+      "validationEligible": false,
+      "reportedBattlesApprox": 990,
+      "conditions": "単騎、装備と兵学なし、相性中立。個別戦報の完全公開は見つからず。",
+      "floorNormalSummary": [
+        {
+          "troopsUpper": 600,
+          "approx": 11,
+          "range": [
+            7,
+            14
+          ]
+        },
+        {
+          "troops": 1000,
+          "authorEstimatedFloor": 18.75,
+          "range": [
+            18,
+            19
+          ],
+          "reportedObservations": 53,
+          "approxProportion18to19": [
+            64,
+            36
+          ]
+        },
+        {
+          "troops": 1500,
+          "approx": 28,
+          "range": [
+            26,
+            29
+          ]
+        },
+        {
+          "troops": 2000,
+          "approx": 37,
+          "range": [
+            35,
+            38
+          ]
+        },
+        {
+          "troops": 2500,
+          "approx": 46,
+          "range": [
+            44,
+            48
+          ]
+        },
+        {
+          "troops": 3000,
+          "approx": 55,
+          "range": [
+            52,
+            57
+          ]
+        },
+        {
+          "troops": 3500,
+          "approx": 64,
+          "range": [
+            62,
+            66
+          ]
+        }
+      ],
+      "floorSkillExamples": [
+        {
+          "name": "薙ぎ払い",
+          "ratePct": 62.5,
+          "troops": 1000,
+          "reportedMeanDamage": 12.9,
+          "authorEstimatedUnscaledFloor": 20.6
+        },
+        {
+          "name": "腹中鱗甲",
+          "ratePct": 52,
+          "troops": 1000,
+          "reportedMeanDamage": 10.5,
+          "authorEstimatedUnscaledFloor": 20.2
+        }
+      ],
+      "authorProposal": {
+        "skillFloorApprox": 20.5,
+        "levelAttrMultiplierExamples": [
+          {
+            "levelBand": "20台",
+            "approx": 0.9
+          },
+          {
+            "level": 50,
+            "approx": 1.44
+          }
+        ]
+      },
+      "limits": [
+        "範囲・平均・推定を個別戦報として展開しない",
+        "600以下で非ゼロ床があるという報告は現行Bの単純比例に反する",
+        "レベルの属性係数は未確定"
+      ]
+    },
+    {
+      "id": "heal-20260707",
+      "source": "https://www.sanguo-zhi.com/entry/damage-02/",
+      "updated": "2026-07-07",
+      "evidence": "third_party_measured_aggregate",
+      "validationEligible": false,
+      "reportedHealingPointsApprox": 50,
+      "reportedAccountingMatches": "10戦超",
+      "healingExample": {
+        "name": "非常の器",
+        "intellect": 229,
+        "ratePct": 66,
+        "points": [
+          {
+            "troops": 261,
+            "healing": 173
+          },
+          {
+            "troops": 1000,
+            "healing": 222
+          },
+          {
+            "troops": 2000,
+            "healing": 289
+          },
+          {
+            "troops": 3500,
+            "healing": 342
+          },
+          {
+            "troops": 5000,
+            "healing": 376
+          }
+        ],
+        "comment": "記事に記載された回復上限の例。参照兵力・レベル・全補正の詳細未確認。"
+      },
+      "authorProposal": {
+        "instantDeathFraction": 0.104,
+        "woundedFraction": 0.896,
+        "woundConversionFirstBoundary": 0.1036,
+        "endLossApprox": 0.29,
+        "endDrawApprox": 0.42,
+        "intellectCoefficient": 1.02,
+        "troopCurve": "低兵力帯で概ね0.1×兵力、1800〜2000付近以降は非線形",
+        "intellectIndependent": "知略依存表記がない場合は知略項なし",
+        "timing": "継続回復の付与時参照と直接回復の発動時参照を分離"
+      },
+      "limits": [
+        "途中の戦死化・終戦処理は推定。勝利側は未確認。",
+        "既定の heal.kTroops=0.1 の全域適用は大兵力帯で過大評価の可能性",
+        "個別戦報の元データ件数と重複、全条件は未入手。"
+      ]
+    }
+  ],
+  "sourceCatalog": [
+    {
+      "url": "https://nobunaga-shinsen.qookkagames.jp/",
+      "role": "公式情報・版更新の起点。全武将/戦法の機械取得用一覧は今回確認できず"
+    },
+    {
+      "url": "https://www.sanguo-zhi.com/wiki/general/",
+      "role": "武将詳細への索引、掲載145名"
+    },
+    {
+      "url": "https://www.sanguo-zhi.com/wiki/tools/base-stats-ranking/",
+      "role": "Lv50素属性比較。装備・振り分け・ランク等を含まない"
+    },
+    {
+      "url": "https://www.sanguo-zhi.com/wiki/tactic/",
+      "role": "戦法伝授の索引、掲載131件"
+    },
+    {
+      "url": "https://nobunaga.slgsim.com/generals",
+      "role": "別サイトの武将情報照合"
+    },
+    {
+      "url": "https://nobunaga.slgsim.com/tactics",
+      "role": "別サイトの戦法情報照合"
+    },
+    {
+      "url": "https://nobudb.com/jp/about",
+      "role": "台湾・香港・マカオ版データ。日本版とは版別に管理。日本語表示≠日本サーバーデータ"
+    },
+    {
+      "url": "https://nobudb.com/terms",
+      "role": "利用条件ページ。確認時403のため一括取得・転用許諾を確認できず。取得しない"
+    },
+    {
+      "url": "https://www.sanguo-zhi.com/wiki/tools/recovery-calculator/",
+      "role": "著者の第三者実測モデル、回復の比較対象"
+    }
+  ],
+  "handoff": [
+    "公開実測の検証テーブルを report-0.1 とは別系統にし、ゲート外の参考値として表示する。",
+    "相性は22点で authorNeutralPrediction 比を検算。予測分母から能力値を逆算して戦報を捏造しない。",
+    "現行モデルBの床・レベル係数・回復曲線・負傷兵の経時変化について、複数候補を用意し、既定エンジンとは別に比較する。",
+    "武将マスターの Lv1・成長率・Lv50 素値と、戦闘時の実効能力値・選択兵種・兵力を別データにする。兵種ボーナスを固定兵種と誤解しない。",
+    "指揮と受動の別、準備、持続効果、発動条件、対象数、属性依存、多段効果、同一対象維持、固有/伝授の個別条件を区別する。未対応の効果を無効果として扱わない。",
+    "現行エンジンの合成フィクスチャのコスト上限9を実ゲームに流用しない。実ゲーム側は条件を正式確認後に設定。",
+    "日本版のシーズン/アップデート別の差、同名異版を保持する。公開Web資料の事実値は古くなるので採用前に出典確認。",
+    "個別戦報の独立検証およびデータの全件採用は未完。今回の資料を公式値や昇格済み扱いにしない。"
+  ]
+}
 </script>
 <script>document.getElementById('srMethod').innerHTML=ShinsenSearch2.METHODS.map(function(m){return '<option'+(m===ShinsenSearch2.RECOMMENDED?' selected':'')+'>'+m+(m===ShinsenSearch2.RECOMMENDED?' (推奨)':'')+'</option>'}).join('')</script>
 <script>(function () {
 'use strict';
-const E = ShinsenEngine, R = ShinsenRegistry, P = ShinsenReport, S = ShinsenSearch2, $ = (id) => document.getElementById(id);
+const E = ShinsenEngine, R = ShinsenRegistry, P = ShinsenReport, S = ShinsenSearch2, V = ShinsenEvidence, $ = (id) => document.getElementById(id);
 let info = null, cancelReq = false; // info: toFixture結果(読み込み済みデータ)
 const esc = (s) => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const pct = (x) => x == null ? '-' : (x * 100).toFixed(1) + '%';
@@ -1007,6 +2165,9 @@ function renderFormulas() {
     `<tr><td>${esc(e.id)}</td><td>${esc(JSON.stringify(e.value))}</td><td class="${e.verified ? 'ok' : 'ng'}">${e.verified ? '検証済み' : B[e.status] || e.status}</td><td>${esc(e.source)}<br><span class="small">${esc(e.condition)}${e.note ? ' / ' + esc(e.note) : ''}</span></td></tr>`).join('');
 }
 
+function renderV2() {
+  $('f2table').innerHTML = '<tr><th>候補パラメータ</th><th>値</th><th>状態</th><th>出典/注意</th></tr>' + E.LEDGER_V2.map(e => `<tr><td>${esc(e.id)}</td><td>${esc(JSON.stringify(e.value))}</td><td class="ng">未検証(${e.status === 'assumption' ? '仮定' : e.status === 'unverified' ? '未確認' : '第三者実測'})</td><td>${esc(e.source)}<br><span class="small">${esc(e.note)}</span></td></tr>`).join('');
+}
 /* 2. データ登録 */
 function loadRegistry(reg) {
   const v = R.validate(reg);
@@ -1064,7 +2225,7 @@ function renderHist() {
 }
 function histSummary() {
   const g = {}; hist.forEach(h => { (g[h.method + '|' + h.budget + '|' + h.seed] = g[h.method + '|' + h.budget + '|' + h.seed] || []).push(h); });
-  const medians = Object.entries(g).map(([k, a]) => { const [m, b, sd] = k.split('|'); return { method: m, budget: +b, seed: +sd, runs: a.length, msList: a.map(x => x.ms), medianMs: median(a.map(x => x.ms)), maxMs: Math.max(...a.map(x => x.ms)), top1: a[a.length - 1].top1, top10Mean: a[a.length - 1].top10 }; });
+  const medians = Object.entries(g).map(([k, a]) => { const [m, b, sd] = k.split('|'); return { model: a[0].model || 'v1-baseline', method: m, budget: +b, seed: +sd, runs: a.length, msList: a.map(x => x.ms), medianMs: median(a.map(x => x.ms)), maxMs: Math.max(...a.map(x => x.ms)), top1: a[a.length - 1].top1, top10Mean: a[a.length - 1].top10 }; });
   return { note: '検証ラボ(主スレッド実行・30msごとにyield)での探索時間。合成データによる参考値。基準ページのWorker計測とは条件が異なる',
     device: { ua: navigator.userAgent, cores: navigator.hardwareConcurrency || null, visibility: document.visibilityState, online: navigator.onLine, secure: window.isSecureContext, screen: `${screen.width}x${screen.height}@${devicePixelRatio}`, charging: $('charging').value, lowPower: $('lowpower').value, device: $('device').value || '(未入力)' },
     medians, runs: hist, formulaStatus: E.formulaStatus().banner, exportedAt: new Date().toISOString() };
@@ -1079,11 +2240,11 @@ $('histClear').onclick = () => { hist.length = 0; saveHist(); renderHist(); $('h
 $('srCancel').onclick = () => { cancelReq = true; };
 function currentFixture() { const fx = info ? info.fixture : E.makeFixture('medium'); return fx; }
 // 1回の探索を実行して履歴に積む。戻り値: {r, ms}
-async function execSearch(method, budget, seed, fx) {
-  const ctl = E.mkCtl({ yield: () => new Promise(r => setTimeout(r, 0)), cancelled: () => cancelReq }), rules = E.makeRules();
+async function execSearch(method, budget, seed, fx, model) {
+  const ctl = E.mkCtl({ yield: () => new Promise(r => setTimeout(r, 0)), cancelled: () => cancelReq }), rules = E.rulesFor(model || 'v1-baseline');
   const evalFn = (c, e, t, sb) => E.evalBlock(fx, rules, c, e, t, sb, ctl, []);
   const t0 = performance.now(); const r = await S.runMethod(method, { fx, enemies: fx.enemies, evalFn, budget, seed, nGen: 1500 }); const ms = performance.now() - t0;
-  if (!cancelReq && r.top.length) { hist.push({ at: new Date().toISOString(), method, budget, seed, battles: r.battles, ms: Math.round(ms), top1: +r.top[0].score.toFixed(1), top10: +(r.top.reduce((a, t) => a + t.score, 0) / r.top.length).toFixed(2) }); saveHist(); renderHist(); }
+  if (!cancelReq && r.top.length) { hist.push({ at: new Date().toISOString(), method, model: model || 'v1-baseline', budget, seed, battles: r.battles, ms: Math.round(ms), top1: +r.top[0].score.toFixed(1), top10: +(r.top.reduce((a, t) => a + t.score, 0) / r.top.length).toFixed(2) }); saveHist(); renderHist(); }
   return { r, ms };
 }
 function showResult(r, ms, fx, method) {
@@ -1095,7 +2256,7 @@ const busy = (b) => { document.querySelectorAll('button.run').forEach(x => x.dis
 $('srRun').onclick = async () => {
   const fx = currentFixture(), fe = E.feasibility(fx, { costLimit: fx.costLimit }); if (!fe.ok || !fx.enemies.length) { note('srout', '探索できません: ' + esc(fe.ok ? '比較相手の敵編成を作れません' : fe.reason), 'bad'); return; }
   cancelReq = false; busy(true); note('srout', '探索中…');
-  try { const m = baseName($('srMethod').value), { r, ms } = await execSearch(m, +$('srBudget').value, +$('srSeed').value | 0, fx); if (r.error) note('srout', '探索できません: ' + esc(r.reason || r.error), 'bad'); else showResult(r, ms, fx, m); } catch (e) { note('srout', esc(e.message), 'bad'); }
+  try { const m = baseName($('srMethod').value), { r, ms } = await execSearch(m, +$('srBudget').value, +$('srSeed').value | 0, fx, $('srModel').value); if (r.error) note('srout', '探索できません: ' + esc(r.reason || r.error), 'bad'); else showResult(r, ms, fx, m + ' / ' + $('srModel').value + ($('srModel').value === 'v2-candidate' ? '(未検証の候補モデル)' : '')); } catch (e) { note('srout', esc(e.message), 'bad'); }
   busy(false);
 };
 // 自動測定: 条件ごとに reps 回(既定3)。終わったら履歴をコピー
@@ -1105,9 +2266,9 @@ async function autoBench(opts) {
   const fe = E.feasibility(fx, { costLimit: fx.costLimit }); if (!fe.ok || !fx.enemies.length) { note('srout', '探索できません: ' + esc(fe.ok ? '比較相手の敵編成を作れません' : fe.reason), 'bad'); return; }
   cancelReq = false; busy(true); const total = opts.conds.length * opts.reps; let n = 0;
   try {
-    await execSearch('baseline', 8640, opts.seed + 1000, fx).then(() => hist.pop()) // ウォームアップ(履歴には残さない)
+    await execSearch('baseline', 8640, opts.seed + 1000, fx, 'v1-baseline').then(() => hist.pop()) // ウォームアップ(履歴には残さない)
       .catch(() => {}); renderHist();
-    for (const [m, b] of opts.conds) for (let i = 0; i < opts.reps && !cancelReq; i++) { note('srout', `自動測定中… ${++n}/${total}（${esc(m)}・${b}）`); await execSearch(m, b, opts.seed, fx); }
+    for (const [m, b] of opts.conds) for (let i = 0; i < opts.reps && !cancelReq; i++) { note('srout', `自動測定中… ${++n}/${total}（${esc(m)}・${b}）`); await execSearch(m, b, opts.seed, fx, 'v1-baseline'); }
     note('srout', cancelReq ? '自動測定を中断しました' : `自動測定が完了しました（${total}回）。「履歴をコピー」を押して貼り付けてください`);
     if (!cancelReq && opts.copy) $('histCopy').click();
   } catch (e) { note('srout', esc(e.message), 'bad'); }
@@ -1115,7 +2276,28 @@ async function autoBench(opts) {
 }
 $('autoBench').onclick = () => autoBench();
 renderHist();
-renderFormulas();
+/* 6. 公開資料 */
+let evData = null, evImp = null;
+const tbl = (head, rows) => '<table><tr>' + head.map(h => `<th>${esc(h)}</th>`).join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => `<td>${esc(c)}</td>`).join('') + '</tr>').join('') + '</table>';
+function evLoad() { try { evData = parse($('evText').value); const v = V.validateEvidence(evData); if (!v.ok) throw new Error(v.errors.join(' / ')); return true; } catch (e) { note('evout', esc(e.message), 'bad'); return false; } }
+$('evSample').onclick = () => { $('evText').value = document.getElementById('evidence1').textContent; $('evImport').click(); };
+$('evImport').onclick = () => {
+  if (!evLoad()) return; evImp = V.importEvidence(evData);
+  const g = evImp.log.generals, t = evImp.log.tactics;
+  note('evout', `<p><b>取り込み結果（すべて tier=未確認）</b>　武将${g.length}名・戦法${t.length}件(+固有${g.length}件)　${esc(evImp.log.notes[0])}</p><ul class="ng">${evImp.log.notes.slice(1).map(x => '<li>' + esc(x) + '</li>').join('')}</ul>` +
+    '<b>戦法の変換</b>' + tbl(['戦法', '種別', '変換結果', '理由'], t.map(x => [x.name, x.kind, x.status, x.reasons.join(' / ')])) +
+    '<details><summary>武将(Lv50素値の整合・兵種・固有戦法)</summary>' + tbl(['武将', 'Lv50整合', '兵種', '固有戦法'], g.map(x => [x.name, x.lv50Check.ok ? 'OK(差' + x.lv50Check.maxDev + ')' : 'NG', x.troopType, x.innate])) + '</details>');
+};
+$('evToReg').onclick = () => { if (!evImp) { $('evImport').click(); if (!evImp) return; } $('assumed').checked = false; $('regText').value = JSON.stringify(evImp.registry, null, 1); loadRegistry(evImp.registry); };
+$('evCompare').onclick = () => {
+  if (!evLoad()) return; const c = V.compareModels(evData), a = c.models['v1-baseline'], b = c.models['v2-candidate'];
+  const heal = a.heal.rows.map((r, i) => [r.troops, r.observed, r.predicted + ' (' + r.errPct + '%)', b.heal.rows[i].predicted + ' (' + b.heal.rows[i].errPct + '%)']);
+  note('evout', `<p class="small">${esc(c.scope)}</p><b>回復量（知略229・率66%の公開5点）</b>` + tbl(['兵力', '公開値', 'v1(線形)', 'v2(折れ線)'], heal) +
+    `<p class="ng">v2は同じ5点から作った折れ線のため、この表の一致は検証ではありません。1点抜き(leave-one-out)の内側の最大誤差は ${c.loo.looMaxAbsErrPctInterior}%、v1(線形)の最大誤差は ${c.loo.linearMaxAbsErrPct}% です(点が5つしかなく、最終点より先は外挿しません)。</p>` +
+    '<b>床・相性</b>' + tbl(['項目', 'v1', 'v2'], [['床: 公開7点が範囲内', a.floor.hits + '/' + a.floor.n, b.floor.hits + '/' + b.floor.n], ['床: 兵300の床', a.floor.lowTroopsFloorAt300, b.floor.lowTroopsFloorAt300 + '（下限11。根拠は「兵600以下で約11」の報告のみ）'], ['相性(有利/不利)が基準値±3%', a.compat.advOk && a.compat.disOk ? '整合' : '不整合', b.compat.advOk && b.compat.disOk ? '整合' : '不整合']]) +
+    `<p class="small">${esc(a.compat.summary)}。著者の中立予測は実測ではなく、分母の取り方で比が±2%揺れるため係数は確定しません。</p>`);
+};
+renderFormulas(); renderV2();
 $('info').textContent = `engine ${E.ENGINE_VERSION} / registry ${R.SCHEMA} / report ${P.SCHEMA}`;
 $('srBudget').value = String(S.DEFAULT_BUDGET); // 既定予算(search2.jsの定数)
 window.__lab = { loadRegistry, runCompare, getInfo: () => info, autoBench, hist };

@@ -20,6 +20,7 @@ table{border-collapse:collapse;width:100%;min-width:620px;font-size:.82rem}td,th
 <section><div class="warn"><b>注意：</b>登録できる実データ・戦報はあなたが用意したものだけです。このページは外部通信をしません。合成サンプルの結果は実ゲームの結果ではありません。</div></section>
 <section><h2>1. 計算式・パラメータの検証状況</h2><p id="fbanner" class="bad"></p><table id="ftable"></table>
 <p class="small">「検証済み」は、実ゲームの戦報で独立検証し監督が承認したものだけ。現時点では0件です。</p></section>
+<section><h2>1b. 改善候補モデル(v2)のパラメータ</h2><p class="small">基準(v1)は変更せず保存。v2は公開実測に基づく候補で、すべて未検証です。</p><table id="f2table"></table></section>
 <section><h2>2. 武将・戦法データの登録</h2>
 <button id="regSample">合成サンプルを読み込む</button><button id="regTemplate" class="sub">空のひな形</button><button id="regCheck" class="sub">検証して取り込む</button>
 <label class="small"><input type="checkbox" id="assumed"> 第三者実測(未検証)以下の根拠区分(仮定・未確認)も計算に採用する(合成サンプル用。既定は採用しない)</label>
@@ -29,15 +30,21 @@ table{border-collapse:collapse;width:100%;min-width:620px;font-size:.82rem}td,th
 <button id="cmpRun">比較する</button> <select id="cmpModel" style="width:auto"><option value="B">式Bで作った</option><option value="A">式Aで作った</option></select><button id="cmpSynth" class="sub">合成戦報で動作確認</button>
 <div id="cmpout" class="out"></div></section>
 <section><h2>4. 編成の探索</h2>
+<select id="srModel" style="margin-bottom:4px"><option value="v1-baseline" selected>計算モデル: v1 基準(既定・過去の結果と互換)</option><option value="v2-candidate">計算モデル: v2 改善候補(未検証)</option></select>
 <select id="srMethod"></select><select id="srBudget" style="margin-top:4px"><option value="8640">試合予算 8640(基準規模)</option><option value="25920" selected>試合予算 25920(既定)</option><option value="86400">試合予算 86400</option></select><input id="srSeed" type="number" value="42">
 <button id="srRun" class="run">探索する</button><button id="autoBench" class="run">3条件×3回を自動測定</button><button id="srCancel" class="sub" disabled>中断</button>
 <p class="small">自動測定: baseline・8640／推奨方式・25920／推奨方式・86400 を各3回（seed 42）。終わると履歴を自動でコピーします。</p><div id="srout" class="out"></div></section>
+<section><h2>6. 公開資料の取り込みとモデル比較（参考照合・昇格ゲート外）</h2>
+<div class="warn">公開資料は第三者の転記で、公式確定でも検証済みでもありません。取り込んだ値はすべて「未確認」で、既定では計算に使われません。公開実測の照合は参考で、式を検証済みにする根拠にはなりません。</div>
+<button id="evSample">第1便(同梱)を読み込む</button><button id="evImport" class="sub">取り込む</button><button id="evToReg" class="sub">下書きを登録欄へ送る</button><button id="evCompare" class="sub">モデル比較(v1/v2)</button>
+<textarea id="evText" rows="4" placeholder="public-evidence-0.1 のJSONを貼り付け"></textarea><div id="evout" class="out"></div></section>
 <section><h2>5. 測定履歴（探索時間）</h2>
 <input id="device" placeholder="端末名(例: iPhone 15)" style="margin-bottom:4px"><div style="display:flex;gap:6px"><select id="charging"><option>充電: 不明</option><option>充電中</option><option>非充電</option></select><select id="lowpower"><option>低電力: 不明</option><option>低電力オン</option><option>低電力オフ</option></select></div>
 <button id="histCopy">履歴をコピー</button><button id="histClear" class="sub">履歴を消去</button><p id="histMsg" class="small" aria-live="polite"></p><p id="histInfo" class="small"></p><table id="histTable"></table>
 <textarea id="histText" rows="4" readonly placeholder="コピーに失敗したときはここに全文が出ます"></textarea></section>
 </main>
-<script>{{ENGINE}}</script><script>{{SEARCH2}}</script><script>{{REGISTRY}}</script><script>{{REPORT}}</script>
+<script>{{ENGINE}}</script><script>{{SEARCH2}}</script><script>{{REGISTRY}}</script><script>{{REPORT}}</script><script>{{EVIDENCE_JS}}</script>
+<script type="application/json" id="evidence1">{{EVIDENCE_DATA}}</script>
 <script>document.getElementById('srMethod').innerHTML=ShinsenSearch2.METHODS.map(function(m){return '<option'+(m===ShinsenSearch2.RECOMMENDED?' selected':'')+'>'+m+(m===ShinsenSearch2.RECOMMENDED?' (推奨)':'')+'</option>'}).join('')</script>
 <script>{{LAB}}</script>
 </body></html>

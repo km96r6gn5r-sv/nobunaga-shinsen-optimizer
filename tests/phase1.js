@@ -20,9 +20,9 @@ const realLike = (i, n, model) => { const r = P.makeSyntheticEvents(n, 5000 + i,
   chk('合成データのverifiedを拒否', !bad(r => { r.tactics[0].tier = 'verified'; }).ok);
   chk('meta欠落(地域/版/出典/調査日/synthetic)を拒否', !bad(r => { delete r.meta.gameVersion; }).ok && !bad(r => { delete r.meta.synthetic; }).ok);
   const d = R.toFixture(reg); chk('既定では仮定区分(assumption)の戦法を採用しない', d.coverage.tacticsIncluded.length === 0 && d.coverage.tacticsExcluded.length === 60 && /除外された戦法/.test(d.coverage.notice.join()), d.coverage.tacticsExcluded[0].reason);
-  const regU = clone(reg); regU.tactics[40].fx = [{ t: 'unsup', tg: 'self' }]; regU.tactics[40].text = '説明文'; regU.tactics.forEach(t => { t.tier = 'measured'; });
+  const regU = clone(reg); regU.tactics[40].fx = [{ t: 'unsup', tg: 'self' }]; regU.tactics[40].text = '説明文'; regU.tactics.forEach(t => { t.tier = 'measured'; }); regU.generals.forEach(g => { g.tier = 'measured'; });
   const infoU = R.toFixture(regU); chk('非対応効果は除外され理由が残る・他は採用', infoU.coverage.tacticsExcluded.some(x => x.id === 40 && /非対応/.test(x.reason)) && infoU.coverage.tacticsIncluded.length === 59 && infoU.coverage.notice.some(x => /未検証/.test(x)));
-  const regM = clone(reg); regM.tactics.forEach(t => { t.tier = 'measured'; }); const info = R.toFixture(regM);
+  const regM = clone(reg); regM.tactics.forEach(t => { t.tier = 'measured'; }); regM.generals.forEach(g => { g.tier = 'measured'; }); const info = R.toFixture(regM);
   // 往復一致: 合成フィクスチャ → 登録形式 → 変換 の戦闘結果が元と同一
   const mapTeam = (t) => ({ u: t.u.map(s => ({ g: info.idMap.general.get(s.g), t: s.t.map(x => info.idMap.tactic.get(x)) })) });
   let same = true; for (let s = 0; s < 40; s++) { const a = E.prepare(fx0, fx0.enemies[0], fx0.enemies[1], E.makeRules()), b = E.prepare(info.fixture, mapTeam(fx0.enemies[0]), mapTeam(fx0.enemies[1]), E.makeRules()); E.runBattle(a, s); E.runBattle(b, s); if (a.s.cs !== b.s.cs) same = false; }

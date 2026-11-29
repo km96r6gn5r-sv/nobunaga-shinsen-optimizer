@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const E = ShinsenEngine, R = ShinsenRegistry, P = ShinsenReport, S = ShinsenSearch2, $ = (id) => document.getElementById(id);
+const E = ShinsenEngine, R = ShinsenRegistry, P = ShinsenReport, S = ShinsenSearch2, V = ShinsenEvidence, $ = (id) => document.getElementById(id);
 let info = null, cancelReq = false; // info: toFixture結果(読み込み済みデータ)
 const esc = (s) => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const pct = (x) => x == null ? '-' : (x * 100).toFixed(1) + '%';
@@ -15,6 +15,9 @@ function renderFormulas() {
     `<tr><td>${esc(e.id)}</td><td>${esc(JSON.stringify(e.value))}</td><td class="${e.verified ? 'ok' : 'ng'}">${e.verified ? '検証済み' : B[e.status] || e.status}</td><td>${esc(e.source)}<br><span class="small">${esc(e.condition)}${e.note ? ' / ' + esc(e.note) : ''}</span></td></tr>`).join('');
 }
 
+function renderV2() {
+  $('f2table').innerHTML = '<tr><th>候補パラメータ</th><th>値</th><th>状態</th><th>出典/注意</th></tr>' + E.LEDGER_V2.map(e => `<tr><td>${esc(e.id)}</td><td>${esc(JSON.stringify(e.value))}</td><td class="ng">未検証(${e.status === 'assumption' ? '仮定' : e.status === 'unverified' ? '未確認' : '第三者実測'})</td><td>${esc(e.source)}<br><span class="small">${esc(e.note)}</span></td></tr>`).join('');
+}
 /* 2. データ登録 */
 function loadRegistry(reg) {
   const v = R.validate(reg);
@@ -72,7 +75,7 @@ function renderHist() {
 }
 function histSummary() {
   const g = {}; hist.forEach(h => { (g[h.method + '|' + h.budget + '|' + h.seed] = g[h.method + '|' + h.budget + '|' + h.seed] || []).push(h); });
-  const medians = Object.entries(g).map(([k, a]) => { const [m, b, sd] = k.split('|'); return { method: m, budget: +b, seed: +sd, runs: a.length, msList: a.map(x => x.ms), medianMs: median(a.map(x => x.ms)), maxMs: Math.max(...a.map(x => x.ms)), top1: a[a.length - 1].top1, top10Mean: a[a.length - 1].top10 }; });
+  const medians = Object.entries(g).map(([k, a]) => { const [m, b, sd] = k.split('|'); return { model: a[0].model || 'v1-baseline', method: m, budget: +b, seed: +sd, runs: a.length, msList: a.map(x => x.ms), medianMs: median(a.map(x => x.ms)), maxMs: Math.max(...a.map(x => x.ms)), top1: a[a.length - 1].top1, top10Mean: a[a.length - 1].top10 }; });
   return { note: '検証ラボ(主スレッド実行・30msごとにyield)での探索時間。合成データによる参考値。基準ページのWorker計測とは条件が異なる',
     device: { ua: navigator.userAgent, cores: navigator.hardwareConcurrency || null, visibility: document.visibilityState, online: navigator.onLine, secure: window.isSecureContext, screen: `${screen.width}x${screen.height}@${devicePixelRatio}`, charging: $('charging').value, lowPower: $('lowpower').value, device: $('device').value || '(未入力)' },
     medians, runs: hist, formulaStatus: E.formulaStatus().banner, exportedAt: new Date().toISOString() };
@@ -87,11 +90,11 @@ $('histClear').onclick = () => { hist.length = 0; saveHist(); renderHist(); $('h
 $('srCancel').onclick = () => { cancelReq = true; };
 function currentFixture() { const fx = info ? info.fixture : E.makeFixture('medium'); return fx; }
 // 1回の探索を実行して履歴に積む。戻り値: {r, ms}
-async function execSearch(method, budget, seed, fx) {
-  const ctl = E.mkCtl({ yield: () => new Promise(r => setTimeout(r, 0)), cancelled: () => cancelReq }), rules = E.makeRules();
+async function execSearch(method, budget, seed, fx, model) {
+  const ctl = E.mkCtl({ yield: () => new Promise(r => setTimeout(r, 0)), cancelled: () => cancelReq }), rules = E.rulesFor(model || 'v1-baseline');
   const evalFn = (c, e, t, sb) => E.evalBlock(fx, rules, c, e, t, sb, ctl, []);
   const t0 = performance.now(); const r = await S.runMethod(method, { fx, enemies: fx.enemies, evalFn, budget, seed, nGen: 1500 }); const ms = performance.now() - t0;
-  if (!cancelReq && r.top.length) { hist.push({ at: new Date().toISOString(), method, budget, seed, battles: r.battles, ms: Math.round(ms), top1: +r.top[0].score.toFixed(1), top10: +(r.top.reduce((a, t) => a + t.score, 0) / r.top.length).toFixed(2) }); saveHist(); renderHist(); }
+  if (!cancelReq && r.top.length) { hist.push({ at: new Date().toISOString(), method, model: model || 'v1-baseline', budget, seed, battles: r.battles, ms: Math.round(ms), top1: +r.top[0].score.toFixed(1), top10: +(r.top.reduce((a, t) => a + t.score, 0) / r.top.length).toFixed(2) }); saveHist(); renderHist(); }
   return { r, ms };
 }
 function showResult(r, ms, fx, method) {
@@ -103,7 +106,7 @@ const busy = (b) => { document.querySelectorAll('button.run').forEach(x => x.dis
 $('srRun').onclick = async () => {
   const fx = currentFixture(), fe = E.feasibility(fx, { costLimit: fx.costLimit }); if (!fe.ok || !fx.enemies.length) { note('srout', '探索できません: ' + esc(fe.ok ? '比較相手の敵編成を作れません' : fe.reason), 'bad'); return; }
   cancelReq = false; busy(true); note('srout', '探索中…');
-  try { const m = baseName($('srMethod').value), { r, ms } = await execSearch(m, +$('srBudget').value, +$('srSeed').value | 0, fx); if (r.error) note('srout', '探索できません: ' + esc(r.reason || r.error), 'bad'); else showResult(r, ms, fx, m); } catch (e) { note('srout', esc(e.message), 'bad'); }
+  try { const m = baseName($('srMethod').value), { r, ms } = await execSearch(m, +$('srBudget').value, +$('srSeed').value | 0, fx, $('srModel').value); if (r.error) note('srout', '探索できません: ' + esc(r.reason || r.error), 'bad'); else showResult(r, ms, fx, m + ' / ' + $('srModel').value + ($('srModel').value === 'v2-candidate' ? '(未検証の候補モデル)' : '')); } catch (e) { note('srout', esc(e.message), 'bad'); }
   busy(false);
 };
 // 自動測定: 条件ごとに reps 回(既定3)。終わったら履歴をコピー
@@ -113,9 +116,9 @@ async function autoBench(opts) {
   const fe = E.feasibility(fx, { costLimit: fx.costLimit }); if (!fe.ok || !fx.enemies.length) { note('srout', '探索できません: ' + esc(fe.ok ? '比較相手の敵編成を作れません' : fe.reason), 'bad'); return; }
   cancelReq = false; busy(true); const total = opts.conds.length * opts.reps; let n = 0;
   try {
-    await execSearch('baseline', 8640, opts.seed + 1000, fx).then(() => hist.pop()) // ウォームアップ(履歴には残さない)
+    await execSearch('baseline', 8640, opts.seed + 1000, fx, 'v1-baseline').then(() => hist.pop()) // ウォームアップ(履歴には残さない)
       .catch(() => {}); renderHist();
-    for (const [m, b] of opts.conds) for (let i = 0; i < opts.reps && !cancelReq; i++) { note('srout', `自動測定中… ${++n}/${total}（${esc(m)}・${b}）`); await execSearch(m, b, opts.seed, fx); }
+    for (const [m, b] of opts.conds) for (let i = 0; i < opts.reps && !cancelReq; i++) { note('srout', `自動測定中… ${++n}/${total}（${esc(m)}・${b}）`); await execSearch(m, b, opts.seed, fx, 'v1-baseline'); }
     note('srout', cancelReq ? '自動測定を中断しました' : `自動測定が完了しました（${total}回）。「履歴をコピー」を押して貼り付けてください`);
     if (!cancelReq && opts.copy) $('histCopy').click();
   } catch (e) { note('srout', esc(e.message), 'bad'); }
@@ -123,7 +126,28 @@ async function autoBench(opts) {
 }
 $('autoBench').onclick = () => autoBench();
 renderHist();
-renderFormulas();
+/* 6. 公開資料 */
+let evData = null, evImp = null;
+const tbl = (head, rows) => '<table><tr>' + head.map(h => `<th>${esc(h)}</th>`).join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => `<td>${esc(c)}</td>`).join('') + '</tr>').join('') + '</table>';
+function evLoad() { try { evData = parse($('evText').value); const v = V.validateEvidence(evData); if (!v.ok) throw new Error(v.errors.join(' / ')); return true; } catch (e) { note('evout', esc(e.message), 'bad'); return false; } }
+$('evSample').onclick = () => { $('evText').value = document.getElementById('evidence1').textContent; $('evImport').click(); };
+$('evImport').onclick = () => {
+  if (!evLoad()) return; evImp = V.importEvidence(evData);
+  const g = evImp.log.generals, t = evImp.log.tactics;
+  note('evout', `<p><b>取り込み結果（すべて tier=未確認）</b>　武将${g.length}名・戦法${t.length}件(+固有${g.length}件)　${esc(evImp.log.notes[0])}</p><ul class="ng">${evImp.log.notes.slice(1).map(x => '<li>' + esc(x) + '</li>').join('')}</ul>` +
+    '<b>戦法の変換</b>' + tbl(['戦法', '種別', '変換結果', '理由'], t.map(x => [x.name, x.kind, x.status, x.reasons.join(' / ')])) +
+    '<details><summary>武将(Lv50素値の整合・兵種・固有戦法)</summary>' + tbl(['武将', 'Lv50整合', '兵種', '固有戦法'], g.map(x => [x.name, x.lv50Check.ok ? 'OK(差' + x.lv50Check.maxDev + ')' : 'NG', x.troopType, x.innate])) + '</details>');
+};
+$('evToReg').onclick = () => { if (!evImp) { $('evImport').click(); if (!evImp) return; } $('assumed').checked = false; $('regText').value = JSON.stringify(evImp.registry, null, 1); loadRegistry(evImp.registry); };
+$('evCompare').onclick = () => {
+  if (!evLoad()) return; const c = V.compareModels(evData), a = c.models['v1-baseline'], b = c.models['v2-candidate'];
+  const heal = a.heal.rows.map((r, i) => [r.troops, r.observed, r.predicted + ' (' + r.errPct + '%)', b.heal.rows[i].predicted + ' (' + b.heal.rows[i].errPct + '%)']);
+  note('evout', `<p class="small">${esc(c.scope)}</p><b>回復量（知略229・率66%の公開5点）</b>` + tbl(['兵力', '公開値', 'v1(線形)', 'v2(折れ線)'], heal) +
+    `<p class="ng">v2は同じ5点から作った折れ線のため、この表の一致は検証ではありません。1点抜き(leave-one-out)の内側の最大誤差は ${c.loo.looMaxAbsErrPctInterior}%、v1(線形)の最大誤差は ${c.loo.linearMaxAbsErrPct}% です(点が5つしかなく、最終点より先は外挿しません)。</p>` +
+    '<b>床・相性</b>' + tbl(['項目', 'v1', 'v2'], [['床: 公開7点が範囲内', a.floor.hits + '/' + a.floor.n, b.floor.hits + '/' + b.floor.n], ['床: 兵300の床', a.floor.lowTroopsFloorAt300, b.floor.lowTroopsFloorAt300 + '（下限11。根拠は「兵600以下で約11」の報告のみ）'], ['相性(有利/不利)が基準値±3%', a.compat.advOk && a.compat.disOk ? '整合' : '不整合', b.compat.advOk && b.compat.disOk ? '整合' : '不整合']]) +
+    `<p class="small">${esc(a.compat.summary)}。著者の中立予測は実測ではなく、分母の取り方で比が±2%揺れるため係数は確定しません。</p>`);
+};
+renderFormulas(); renderV2();
 $('info').textContent = `engine ${E.ENGINE_VERSION} / registry ${R.SCHEMA} / report ${P.SCHEMA}`;
 $('srBudget').value = String(S.DEFAULT_BUDGET); // 既定予算(search2.jsの定数)
 window.__lab = { loadRegistry, runCompare, getInfo: () => info, autoBench, hist };

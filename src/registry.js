@@ -31,6 +31,7 @@ function validate(reg) {
   const m = reg.meta || {};
   for (const k of ['region', 'season', 'gameVersion', 'source', 'collectedAt']) if (!m[k]) err(`meta.${k} が未記入です(地域・シーズン・版・出典・調査日は必須)`);
   if (typeof m.synthetic !== 'boolean') err('meta.synthetic(true/false)が必要です。合成データはtrueにしてください');
+  if (m.costLimit != null && !(isNum(m.costLimit) && m.costLimit > 0)) err('meta.costLimit は正の数');
   const gen = reg.generals, tac = reg.tactics;
   if (!Array.isArray(gen) || !Array.isArray(tac)) { err('generals / tactics は配列である必要があります'); return { ok: false, errors, warns, stats: {} }; }
   const tids = new Set(), gids = new Set();
@@ -77,6 +78,7 @@ function validate(reg) {
     if (t.cd != null && t.cd > 8) err(`${w}: cd が大きすぎます(最大8)`);
     if (t.prep != null && t.kind === 'prep' && t.prep > 3) err(`${w}: prep が大きすぎます(最大3)`);
     if (t.name && typeof t.name !== 'string') err(`${w}: name は文字列`);
+    if (t.effectsReviewed != null && typeof t.effectsReviewed !== 'boolean') err(`${w}: effectsReviewed は true/false`);
     if (t.status && !['supported', 'unsupported'].includes(t.status)) err(`${w}: status は supported/unsupported`);
   });
   gen.forEach((g, i) => {
@@ -106,7 +108,9 @@ function toFixture(reg, opts) {
   const okT = new Map();
   for (const t of reg.tactics) {
     const unsup = t.status === 'unsupported' || t.fx.some(e => e.t === 'unsup');
-    if (unsup) coverage.tacticsExcluded.push({ id: t.id, name: t.name, reason: '非対応効果を含む(計算に入れられない)' });
+    if (t.effectsReviewed === false) coverage.tacticsExcluded.push({ id: t.id, name: t.name, reason: '効果の確認が未了(effectsReviewed=false)。効果なしとして計算しません' });
+    else if (!t.fx.length) coverage.tacticsExcluded.push({ id: t.id, name: t.name, reason: '効果が未設定(計算に入れられない)' });
+    else if (unsup) coverage.tacticsExcluded.push({ id: t.id, name: t.name, reason: '非対応効果を含む(計算に入れられない)' });
     else if (!opts.trusted.includes(t.tier)) coverage.tacticsExcluded.push({ id: t.id, name: t.name, reason: `根拠区分が ${t.tier}(採用: ${opts.trusted.join('/')})` });
     else { okT.set(t.id, t); coverage.tacticsIncluded.push(t.id); if (t.tier !== 'verified' && t.tier !== 'official') coverage.assumedIncluded.push(t.id); }
   }
@@ -120,7 +124,8 @@ function toFixture(reg, opts) {
   };
   const innateIds = new Set(reg.generals.map(g => g.innate));
   for (const g of reg.generals) {
-    if (!okT.has(g.innate)) { coverage.generalsExcluded.push({ id: g.id, name: g.name, reason: `固有戦法 ${g.innate} を採用できない` }); continue; }
+    if (!opts.trusted.includes(g.tier)) { coverage.generalsExcluded.push({ id: g.id, name: g.name, reason: `武将の根拠区分が ${g.tier}(採用: ${opts.trusted.join('/')})` }); continue; }
+    if (!okT.has(g.innate)) { const ex = coverage.tacticsExcluded.find(x => x.id === g.innate); coverage.generalsExcluded.push({ id: g.id, name: g.name, reason: `固有戦法 ${g.innate} を採用できない${ex ? '(' + ex.reason + ')' : ''}` }); continue; }
     gmap.set(g.id, gens.length); coverage.generalsIncluded.push(g.id);
     gens.push({ id: gens.length, extId: g.id, name: g.name, type: g.type, atk: g.atk, def: g.def, int: g.int, spd: g.spd, troops: g.troops, cost: g.cost, innate: addT(okT.get(g.innate), !okT.get(g.innate).extra) });
   }
@@ -129,7 +134,10 @@ function toFixture(reg, opts) {
     let val = 0; for (const e of t.fx) val += (e.t === 'phys' || e.t === 'strat') ? e.c : e.t === 'heal' ? 0.5 * (e.c || 0) : 0.4;
     t.val = val * (t.kind === 0 ? 1 : t.rate);
   }
-  const fx = { version: 'registry-' + (reg.meta.gameVersion || '?'), workload: 'registry', generals: gens, tactics, enemies: [], costLimit: opts.costLimit || 9, meta: reg.meta, coverage };
+  // コスト上限: 合成データのみ既定9。実データでは9を流用せず、指定(opts.costLimit / meta.costLimit)が無ければ制約なしとして警告する(実ゲームの値は正式確認後に設定)
+  const cl = opts.costLimit != null ? opts.costLimit : reg.meta.costLimit != null ? reg.meta.costLimit : reg.meta.synthetic ? 9 : Infinity;
+  if (!isFinite(cl) && !reg.meta.synthetic) coverage.notice.push('コスト上限が未設定です(実ゲームの値は未確認)。探索はコスト制約なしで行われ、実ゲームでは編成できない組み合わせを含み得ます');
+  const fx = { version: 'registry-' + (reg.meta.gameVersion || '?'), workload: 'registry', generals: gens, tactics, enemies: [], costLimit: cl, meta: reg.meta, coverage };
   coverage.feasibility = E.feasibility(fx, { costLimit: fx.costLimit });
   if (!coverage.feasibility.ok) coverage.notice.push('探索できません: ' + coverage.feasibility.reason);
   if (reg.meta.synthetic) coverage.notice.push('合成データ: 実ゲームの結果ではありません');

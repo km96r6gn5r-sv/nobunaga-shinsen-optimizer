@@ -63,10 +63,12 @@ const DEFAULT_RULES = {
   rand: { mode: 'mul', amp: 0.045, abs: 8 },
   round: { mode: 'floor', at: 'final' },
   stack: 'add',
-  injury: { instantDead: 0.104, woundDecay: 0 },
-  heal: { kInt: 1.02, kTroops: 0.10 },
+  injury: { instantDead: 0.104, woundDecay: 0, end: null },
+  heal: { kInt: 1.02, kTroops: 0.10, curve: null },
+  level: { mode: 'none', points: [] },
+  order: 'slot',
   modelA: { kAttr: 1.37, kTroops: 0.037, c: 175 },
-  modelB: { floorN: 18.75, floorT: 20.5, floorRef: 1000, kTroops: 0.037, kAttr: 1.37 },
+  modelB: { floorN: 18.75, floorT: 20.5, floorRef: 1000, floorMin: 0, kTroops: 0.037, kAttr: 1.37 },
   modelS1: { kInt: 1.2, kTroops: 0.03, c: 0 },
   objective: { draw: 'troops' },
 };
@@ -89,7 +91,7 @@ function newState() {
   return {
     troops: new Float64Array(6), wounded: new Float64Array(6), dead: new Float64Array(6),
     dealt: new Float64Array(6), taken: new Float64Array(6), healed: new Float64Array(6), ew: new Float64Array(6),
-    t0: new Float64Array(6), base: new Float64Array(24), type: new Int8Array(6),
+    t0: new Float64Array(6), base: new Float64Array(24), type: new Int8Array(6), level: new Float64Array(6),
     bAttr: new Int8Array(6 * NB), bKey: new Int32Array(6 * NB), bAmt: new Float64Array(6 * NB), bExp: new Int16Array(6 * NB),
     prep: new Int8Array(18), cd: new Int8Array(18), ord: new Int8Array(6), tt: new Int8Array(6), tmp: new Int8Array(6),
     events: 0, unsup: 0, viol: 0, winner: 2, turns: 0, cs: 0,
@@ -119,6 +121,18 @@ function applyBuff(S, u, key, attr, amt, exp, turn) {
   if (slot < 0) slot = free >= 0 ? free : minK;
   S.bKey[slot] = key; S.bAttr[slot] = attr; S.bAmt[slot] = amt; S.bExp[slot] = exp;
 }
+function levelMult(R, L) { // 武将レベルによる属性項の補正。level未指定/modeがnoneなら1(基準と同一)
+  if (!L || !R.level || R.level.mode !== 'linear' || !R.level.points.length) return 1;
+  const p = R.level.points; if (L <= p[0][0]) return p[0][1]; if (L >= p[p.length - 1][0]) return p[p.length - 1][1];
+  for (let i = 1; i < p.length; i++) if (L <= p[i][0]) return p[i - 1][1] + (p[i][1] - p[i - 1][1]) * (L - p[i - 1][0]) / (p[i][0] - p[i - 1][0]);
+  return 1;
+}
+function healTroops(R, T) { // 回復式の兵力項。curve指定時は折れ線補間(最終点より先は外挿しない)、無ければ基準の線形
+  const c = R.heal.curve; if (!c || !c.length) return R.heal.kTroops * T;
+  if (T <= c[0][0]) return c[0][1] * (c[0][0] ? T / c[0][0] : 1); if (T >= c[c.length - 1][0]) return c[c.length - 1][1];
+  for (let i = 1; i < c.length; i++) if (T <= c[i][0]) return c[i - 1][1] + (c[i][1] - c[i - 1][1]) * (T - c[i - 1][0]) / (c[i][0] - c[i - 1][0]);
+  return 0;
+}
 function rnd(R, x) { return R.round.mode === 'floor' ? Math.floor(x) : R.round.mode === 'round' ? Math.round(x) : x; }
 
 /* kind: 0=通常攻撃 1=兵刃戦法 2=計略 */
@@ -130,8 +144,9 @@ function dmg(S, R, src, dst, kind, coef, rng, turn) {
     base = m.kInt * (effAttr(S, src, A_INT, turn) - effAttr(S, dst, A_INT, turn)) + m.kTroops * tr + m.c;
   } else {
     const diff = effAttr(S, src, A_ATK, turn) - effAttr(S, dst, A_DEF, turn);
-    if (R.physModel === 'A') { const m = R.modelA; base = m.kAttr * diff + m.kTroops * tr + m.c; }
-    else { const m = R.modelB; base = (kind === 0 ? m.floorN : m.floorT) * tr / m.floorRef + Math.max(0, m.kTroops * tr + m.kAttr * diff); }
+    const lm = levelMult(R, S.level[src]);
+    if (R.physModel === 'A') { const m = R.modelA; base = m.kAttr * diff * lm + m.kTroops * tr + m.c; }
+    else { const m = R.modelB; let fl = (kind === 0 ? m.floorN : m.floorT) * tr / m.floorRef; if (kind === 0 && m.floorMin && fl < m.floorMin) fl = m.floorMin; base = fl + Math.max(0, m.kTroops * tr + m.kAttr * diff * lm); }
   }
   if (base < 0) base = 0;
   if (R.round.at === 'base+final') base = rnd(R, base);
@@ -190,9 +205,9 @@ function fire(S, ctx, u, tac, turn, rng, log) {
         case 'phys': case 'strat':
           val = applyDamage(S, R, u, t, dmg(S, R, u, t, e.t === 'phys' ? 1 : 2, e.c, rng, turn)); break;
         case 'heal':
-          val = doHeal(S, t, e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + R.heal.kTroops * S.troops[u])); break;
+          val = doHeal(S, t, e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u]))); break;
         case 'rest': { // 休養型: 付与時の値をスナップショット
-          val = Math.floor(e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + R.heal.kTroops * S.troops[u]));
+          val = Math.floor(e.c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u])));
           applyBuff(S, t, key, A_REGEN, val, turn + e.turns - 1, turn); break; }
         case 'buff':
           val = e.ref != null ? e.f * effAttr(S, u, e.ref, turn) : e.v; // ref: 付与時スナップショット
@@ -216,7 +231,7 @@ function prepare(fixture, teamA, teamB, rules) {
   for (const team of [teamA, teamB]) for (const s of team.u) {
     const g = fixture.generals[s.g];
     ctx.units.push({ tacs: [fixture.tactics[g.innate], fixture.tactics[s.t[0]], fixture.tactics[s.t[1]]] });
-    S.t0[i] = g.troops; S.type[i] = g.type;
+    S.t0[i] = g.troops; S.type[i] = g.type; S.level[i] = g.level || 0;
     S.base[i * 4] = g.atk; S.base[i * 4 + 1] = g.def; S.base[i * 4 + 2] = g.int; S.base[i * 4 + 3] = g.spd; i++;
   }
   return ctx;
@@ -228,7 +243,9 @@ function runBattle(ctx, seed, log) {
   S.bExp.fill(-1); S.bAttr.fill(-1); S.bKey.fill(0); S.bAmt.fill(0); S.prep.fill(0); S.cd.fill(0);
   S.events = 0; S.unsup = 0; S.viol = 0; S.winner = 2; S.turns = 0;
   // 開戦前: 戦法枠(固有→追加1→追加2) × 武将順。付与時スナップショットで参照
-  for (let s = 0; s < 3; s++) for (let u = 0; u < 6; u++) {
+  if (R.order === 'command-first') { // 候補ルール: 指揮(cmd)の戦法を先に、次にそれ以外の開戦前戦法
+    for (const pass of [true, false]) for (let s = 0; s < 3; s++) for (let u = 0; u < 6; u++) { const tac = U[u].tacs[s]; if (tac.kind === K_PASSIVE && !!tac.cmd === pass) fire(S, ctx, u, tac, 0, rng, log); }
+  } else for (let s = 0; s < 3; s++) for (let u = 0; u < 6; u++) {
     const tac = U[u].tacs[s]; if (tac.kind === K_PASSIVE) fire(S, ctx, u, tac, 0, rng, log);
   }
   let t = 1;
@@ -284,6 +301,9 @@ function runBattle(ctx, seed, log) {
   }
   const a = S.troops[0] <= 0, b = S.troops[3] <= 0;
   S.winner = (a && b) ? 2 : a ? 1 : b ? 0 : 2;
+  if (R.injury.end) { // 候補: 終戦時に負傷兵の一部が戦死へ移る(勝敗別の率)。兵力(生存)は変えず、負傷/戦死の内訳だけが変わる
+    for (let u = 0; u < 6; u++) { const mine = u < 3 ? 0 : 1, res = S.winner === 2 ? 'draw' : S.winner === mine ? 'win' : 'loss', f = R.injury.end[res] || 0, d = Math.floor(S.wounded[u] * f); S.wounded[u] -= d; S.dead[u] += d; }
+  }
   let h = S.winner * 31 + S.turns;
   for (let i = 0; i < 6; i++) { h = hash32(h, S.troops[i] | 0); h = hash32(h, S.wounded[i] | 0); h = hash32(h, S.dead[i] | 0); }
   S.cs = hash32(h, S.events);
@@ -538,7 +558,7 @@ function syncEvalFn(fx, rules) { return (c, e, n, sb) => evalBlock(fx, rules, c,
 // p: {atk,def,int,troops,srcType,dstType,kind(0通常/1兵刃戦法/2計略),coef,dealtPct,takenPct}  rules: 式のモデル選択に使う
 function predictDamage(p, rules) {
   const R = mergeDeep(rules || DEFAULT_RULES, { rand: { mode: 'none' }, round: { at: 'none' } }), S = newState();
-  S.base[0] = p.atk || 0; S.base[1] = 0; S.base[2] = p.int || 0; S.type[0] = p.srcType || 0;
+  S.base[0] = p.atk || 0; S.base[1] = 0; S.level[0] = p.level || 0; S.base[2] = p.int || 0; S.type[0] = p.srcType || 0;
   S.base[4 + 1] = p.def || 0; S.base[4 + 2] = p.dstInt || 0; S.type[1] = p.dstType != null ? p.dstType : (p.srcType || 0);
   S.troops[0] = p.troops; S.troops[1] = 1;
   S.bAttr.fill(-1); S.bExp.fill(-1);
@@ -546,6 +566,10 @@ function predictDamage(p, rules) {
   if (p.takenPct) { S.bAttr[NB] = A_TAKEN; S.bAmt[NB] = p.takenPct; S.bExp[NB] = 99; }
   return dmg(S, R, 0, 1, p.kind || 0, p.coef == null ? 1 : p.coef, () => 0.5, 1);
 }
+function predictFloor(troops, kind, rules) { // 最低保証(床)の期待値。kind 0=通常攻撃 1=兵刃戦法(倍率前)
+  const m = (rules || DEFAULT_RULES).modelB; let fl = (kind ? m.floorT : m.floorN) * troops / m.floorRef; if (!kind && m.floorMin && fl < m.floorMin) fl = m.floorMin; return fl;
+}
+function predictHeal(p, rules) { const R = rules || DEFAULT_RULES; return p.c * (R.heal.kInt * p.int + healTroops(R, p.troops)); } // 乱数・丸め・上限なしの回復量
 // 計算式・パラメータの検証状況の集計。verifiedが0件なら「未検証の式を含む」を明示する
 function formulaStatus(ledger) {
   ledger = ledger || LEDGER; const by = { verified: 0, 'measured-unverified': 0, assumption: 0, unverified: 0 };
@@ -553,9 +577,29 @@ function formulaStatus(ledger) {
   return { counts: by, total: ledger.length, allVerified: by.verified === ledger.length,
     banner: by.verified === ledger.length ? '全パラメータ検証済み' : `未検証の式を含む（検証済み${by.verified}/${ledger.length}、第三者実測のみ${by['measured-unverified']}、仮定${by.assumption}、未確認${by.unverified}）。結果は実ゲームの予測として扱わないこと` };
 }
+/* ---------- 計算モデルの版管理(第2工程) ----------
+ * v1-baseline: bench-v0.1/第1工程と同一(既定。過去の検証結果との互換のため変更しない)
+ * v2-candidate: 公開実測(第1便)に基づく改善候補。すべて未検証で、既定にはしない。v1との比較で採否を判断する */
+const SRC2 = { floor: 'public-evidence-1: floor-20260705(sanguo-zhi.com/entry/damage-01)', heal: 'public-evidence-1: heal-20260707(sanguo-zhi.com/entry/damage-02)', compat: 'public-evidence-1: compat-20260711', cmd: '指揮/受動の別(public-evidence-1の戦法種別)' };
+function L2(id, value, tier, source, note) { return Object.assign(L(id, value, tier, source, 'v2-candidate', note), { modelSet: 'v2-candidate' }); }
+const LEDGER_V2 = [
+  L2('v2.modelB.floorMin', 11, T3, SRC2.floor, '通常攻撃の床の下限。「兵600以下で約11(範囲7〜14)」の報告のみ。現行の単純比例と食い違う可能性'),
+  L2('v2.level.points', '[[25,0.9],[50,1.44]]', AS, SRC2.floor, '属性項のレベル補正。「20台≈0.9」「Lv50≈1.44」の2点のみ。20台=Lv25と仮置き、範囲外は端の値(外挿しない)。補正がかかる項は仮説'),
+  L2('v2.heal.curve', '折れ線5点+原点', T3, SRC2.heal, '回復の兵力項。例(知略229・率66%)の5点から逆算。構造(率×(1.02×知略+兵力項))を仮定。最終点(5000)より先は外挿せず固定'),
+  L2('v2.injury.end', '{loss:0.29, draw:0.42, win:0}', UN, SRC2.heal, '終戦時の負傷→戦死率。値の意味(誰にかかる率か)は未確認で仮置き。勝利側は未確認のため0'),
+  L2('v2.order', 'command-first', AS, SRC2.cmd, '開戦前の処理順を「指揮→それ以外」とする候補。根拠は種別の存在のみで、順序の証拠は無い'),
+  L2('v2.compat', '1.125/0.875(基準と同じ)', T3, SRC2.compat, '公開22点は基準値と±2%以内で整合。分母(著者予測/実測中立)で比が揺れるため変更しない'),
+];
+const MODEL_SETS = {
+  'v1-baseline': { label: '基準(bench-v0.1 / 第1工程と同一)', overrides: {}, status: 'baseline' },
+  'v2-candidate': { label: '改善候補(第2工程・未検証)', status: 'unverified-candidate',
+    overrides: { modelB: { floorMin: 11 }, level: { mode: 'linear', points: [[25, 0.9], [50, 1.44]] },
+      heal: { curve: [[0, 0], [261, 28.54], [1000, 102.78], [2000, 204.3], [3500, 284.6], [5000, 336.12]] }, injury: { end: { loss: 0.29, draw: 0.42, win: 0 } }, order: 'command-first' } },
+};
+function rulesFor(modelId, extra) { const m = MODEL_SETS[modelId]; if (!m) throw new Error('unknown model set: ' + modelId); return mergeDeep(mergeDeep(DEFAULT_RULES, m.overrides), extra); }
 /* ---------- 公開 ---------- */
 const E = { ENGINE_VERSION, FIXTURE_VERSION, LEDGER, DEFAULT_RULES, makeRules, hash32, mulberry, now, makeFixture, prepare, runBattle, runTrials, runTrialsAsync,
-  newAcc, mergeAcc, mkCtl, feasibility, canon, predictDamage, formulaStatus, extraTacticIds, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
+  LEDGER_V2, MODEL_SETS, rulesFor, predictFloor, predictHeal, newAcc, mergeAcc, mkCtl, feasibility, canon, predictDamage, formulaStatus, extraTacticIds, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
   _i: { dmg, effAttr, applyBuff, hasState, pct, A_ATK, A_DEF, A_INT, A_SPD, A_DEALT, A_TAKEN, A_REGEN, A_STUN, K_PASSIVE, K_ACTIVE, K_PREP, K_PURSUIT } };
 G.ShinsenEngine = E;
 if (typeof module !== 'undefined' && module.exports) module.exports = E;

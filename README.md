@@ -20,3 +20,10 @@
 - `data/` … 登録のひな形・合成サンプル・手引き。`results/phase1/` … 探索方式の比較実験（`tools/experiment.js`）。
 - テスト: `node tests/run.js`, `node tests/baseline-regression.js`, `node tests/phase1.js`, `node tests/phase1b.js`(再発防止), `node tests/browser-lab.js`
 - 報告書: `REPORT-phase1.md`
+
+## 第2工程（実データ導入・計算モデル）
+- `src/evidence.js` … 公開資料(public-evidence-0.1)の取り込み（武将マスターと実効値の分離・全項目 unverified）と、公開実測との参考照合（相性・床・回復。昇格ゲート外）。
+- 計算モデル: `E.MODEL_SETS['v1-baseline']`（基準・既定・不変）と `'v2-candidate'`（改善候補・全て未検証）。`E.rulesFor(id)` で取得。
+- `data/public-evidence-1.json` … 公開資料収集 第1便（第三者資料の転記。公式確定・検証済みではない）。
+- テスト: `node tests/phase2.js`。比較実験: `node tools/model-compare.js` → `results/phase2/`。
+- 報告書: `REPORT-phase2.md`

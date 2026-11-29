@@ -40,5 +40,18 @@ const { chromium } = require('playwright'); const path = require('path');
   chk('自動測定: 条件×回数が履歴に入り、終了時に自動コピー(ウォームアップは記録しない)', c2.runs.length === 5 && c2.medians.length === 2 && c2.medians.every(m => m.runs >= 2), `runs=${c2.runs.length}`);
   await pg.reload(); chk('履歴は再読み込み後も残る', /5件/.test(await pg.textContent('#histInfo')));
   await pg.click('#histClear'); chk('履歴の消去', /0件/.test(await pg.textContent('#histInfo')));
+  // 第2工程: 公開資料の取り込み・モデル比較・v2候補
+  chk('v2候補のパラメータ表(6項目・未検証)', (await pg.$$('#f2table tr')).length === 7 && /未検証/.test(await pg.textContent('#f2table')));
+  await pg.click('#evSample'); t = await pg.textContent('#evout');
+  chk('公開資料: 取り込み結果(武将10・戦法6・Lv50整合10/10・全て未確認)', /武将10名・戦法6件/.test(t) && /10\/10名/.test(t) && /未確認/.test(t) && /継続効果/.test(t), t.slice(0, 80));
+  await pg.click('#evToReg'); t = await pg.textContent('#regout');
+  chk('下書きを登録欄へ: 検証OKだが採用は0件(未確認は計算に入れない)', /検証OK/.test(t) && /採用: 武将0／戦法0/.test(t) && /除外: 武将10/.test(t), t.slice(0, 90));
+  await pg.click('#srRun'); await pg.waitForFunction(() => /探索できません/.test(document.getElementById('srout').textContent), null, { timeout: 5000 });
+  chk('未確認データでは探索せず理由を表示(効果なしで計算しない)', true);
+  await pg.click('#evCompare'); t = await pg.textContent('#evout');
+  chk('モデル比較: 回復(線形の過大評価)・1点抜き・同一点から作った旨の注意', /28\.8%/.test(t) && /1点抜き/.test(t) && /検証ではありません/.test(t) && /ゲート外|参考/.test(t), t.replace(/\s+/g, ' ').slice(0, 100));
+  await pg.click('#regSample'); await pg.selectOption('#srModel', 'v2-candidate'); await pg.selectOption('#srBudget', '8640'); await pg.selectOption('#srMethod', 'baseline'); await pg.click('#srRun');
+  await pg.waitForFunction(() => /履歴に記録しました/.test(document.getElementById('srout').textContent), null, { timeout: 60000 });
+  chk('v2候補モデルでも探索でき、未検証の候補モデルと明記', /v2-candidate\(未検証の候補モデル\)/.test(await pg.textContent('#srout')));
   console.log('pageerrors:', perr); console.log(fail ? fail + ' FAIL' : 'ALL PASS'); await b.close(); process.exit(fail ? 1 : 0);
 })();
