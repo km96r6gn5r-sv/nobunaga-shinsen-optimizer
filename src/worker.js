@@ -38,6 +38,6 @@ self.onmessage = async (e) => {
   if (m.cmd === 'cancel') { cancelled = true; return; }
   cancelled = false;
   try { postMessage({ id: m.id, type: 'done', result: await handlers[m.cmd](m.args, m.id) }); }
-  catch (err) { postMessage({ id: m.id, type: 'error', error: String(err && err.stack || err) }); }
+  catch (err) { postMessage({ id: m.id, type: 'error', error: { name: String(err && err.name || 'Error'), message: String(err && err.message || err), stack: String(err && err.stack || '').split('\n').slice(0, 6).join(' | ').slice(0, 600), cmd: m.cmd } }); }
 };
 })();

@@ -47,8 +47,9 @@ ul{padding-left:1.1rem;margin:.3rem 0;font-size:.85rem}.small{font-size:.8rem;co
 <ul id="tests"></ul><pre id="log"></pre></section>
 
 <section><h2>3. 結果</h2><div class="scroll"><table><thead><tr><th>ケース</th><th>負荷</th><th>試合数</th><th>中央値ms</th><th>試合/s</th><th>中断ms</th><th>判定</th></tr></thead><tbody id="rows"></tbody></table></div>
-<button id="dl">JSONを書き出す</button><button id="showSaved" class="sub">前回保存分を表示</button>
-<label>JSON（コピー用。根拠台帳・既定ルールを含む）</label><textarea id="json" rows="8" readonly></textarea></section>
+<button id="copy">結果をコピー</button><button id="share">JSONを共有</button><button id="dl" class="sub">完全版JSONを書き出す</button><button id="showSaved" class="sub">前回保存分を表示</button>
+<p id="shareMsg" class="small" aria-live="polite">コピー／共有は要約版（測定値・判定・エラー）。完全版は根拠台帳・既定ルール・詳細を含みます。</p>
+<label>JSON（直近にコピー／共有／書き出したもの）</label><textarea id="json" rows="8" readonly></textarea></section>
 </main>
 <script id="engine">{{ENGINE}}</script>
 <script id="tests-src">{{TESTS}}</script>

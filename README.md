@@ -4,7 +4,7 @@
 
 - `dist/shinsen-bench.html` … iPhone/iPad で実行する検証ページ（単一ファイル・外部通信なし）
 - `src/` … エンジン(`engine.js`)・単体テスト(`tests.js`)・Worker・UI。`node build.js` で dist を再生成
-- `tests/run.js` … 単体テスト（`node tests/run.js`）。`tests/browser.js` … Playwrightでの自動実行。`tests/browser-cancel.js` … 測定系（中断・通信遮断）の確認
+- `tests/run.js` … 単体テスト（`node tests/run.js`）。`tests/browser.js` … Playwrightでの自動実行。`tests/browser-cancel.js` … 測定系（中断・通信遮断）の確認、`tests/browser-share.js` … 共有・エラー記録の確認
 - `results/` … PC(ヘッドレスChromium)での測定JSON。**実機測定ではない**
 - `REPORT.md` … 実装内容・検証結果・未解決事項
 

@@ -3,6 +3,14 @@
 const E = ShinsenEngine, $ = (id) => document.getElementById(id);
 const records = [], logLines = [];
 let pool = null, poolSpawnMs = null, cancelReq = false, running = false, tests = null;
+const errors = []; let currentCase = null;
+function recErr(e, where, extra) {
+  const st = String((e && e.stack) || '');
+  const o = Object.assign({ name: (e && e.name) || 'Error', message: String((e && e.message) || e), where: where || (e && e.where) || '', stack: st.split('\n').slice(0, 6).map(x => x.trim().slice(0, 160)).join(' | '), case: currentCase, at: new Date().toISOString() }, extra || {});
+  errors.push(o); return o;
+}
+window.addEventListener('error', (ev) => { recErr(ev.error || { name: 'Error', message: ev.message }, `${ev.filename || ''}:${ev.lineno || 0}:${ev.colno || 0}`, { source: 'window.onerror' }); });
+window.addEventListener('unhandledrejection', (ev) => { recErr(ev.reason || { name: 'UnhandledRejection', message: 'unknown' }, 'promise', { source: 'unhandledrejection' }); });
 let abortAll = false, allMode = false; // 全部実行用: start()内でcancelReqが戻っても中断を保持する
 
 /* ---------- ユーティリティ ---------- */
@@ -43,12 +51,12 @@ class Pool {
     for (let i = 0; i < n; i++) {
       const w = new Worker(this.url);
       w.onmessage = (e) => this._msg(e.data);
-      w.onerror = (e) => { say('Workerエラー: ' + (e.message || e)); for (const p of this.pend.values()) p.rej(new Error(e.message || 'worker error')); this.pend.clear(); };
+      w.onerror = (e) => { const o = recErr({ name: 'WorkerError', message: e.message || 'worker error' }, `worker#${i} ${e.filename || ''}:${e.lineno || 0}:${e.colno || 0}`, { source: 'worker.onerror' }); say(`Workerエラー: ${o.message} @ ${o.where}`); for (const p of this.pend.values()) p.rej(Object.assign(new Error(o.message), { name: o.name, where: o.where })); this.pend.clear(); };
       this.ws.push(w);
     }
   }
   call(i, cmd, args, onProg) { return new Promise((res, rej) => { const id = this.seq++; this.pend.set(id, { res, rej, onProg }); this.ws[i].postMessage({ id, cmd, args }); }); }
-  _msg(m) { const p = this.pend.get(m.id); if (!p) return; if (m.type === 'progress') { p.onProg && p.onProg(m); return; } this.pend.delete(m.id); m.type === 'error' ? p.rej(new Error(m.error)) : p.res(m.result); }
+  _msg(m) { const p = this.pend.get(m.id); if (!p) return; if (m.type === 'progress') { p.onProg && p.onProg(m); return; } this.pend.delete(m.id); m.type === 'error' ? p.rej(Object.assign(new Error(m.error.message), { name: m.error.name, stack: m.error.stack, where: 'worker:' + m.error.cmd })) : p.res(m.result); }
   cancel() { this.ws.forEach(w => w.postMessage({ cmd: 'cancel' })); }
   terminate() { this.ws.forEach(w => w.terminate()); URL.revokeObjectURL(this.url); }
 }
@@ -289,9 +297,9 @@ try { if (sessionStorage.getItem('sb-running')) reloadFlag = true; } catch (e) {
 async function start(name) {
   if (running) return; running = true; cancelReq = false; setBusy(true);
   try { sessionStorage.setItem('sb-running', name); } catch (e) {}
-  const c = cfg(); lag.max = 0; const n0 = records.length;
+  currentCase = name; const c = cfg(); lag.max = 0; const n0 = records.length;
   try { say(`開始 ${name} (workers=${c.workers}, seed=${c.seed})`); await CASES[name](c); if (cancelReq && records.length === n0) rec({ case: name, verdict: '中断(判定対象外)', notes: '結果が出る前に中断。性能値なし' }); }
-  catch (e) { say('エラー: ' + (e && e.message || e)); rec({ case: name, verdict: 'エラー', notes: String(e && e.stack || e) }); }
+  catch (e) { const o = recErr(e, 'case:' + name, { source: 'start' }); say(`エラー: ${o.name}: ${o.message} @ ${o.where}`); rec({ case: name, verdict: 'エラー', error: o, notes: `${o.name}: ${o.message} @ ${o.where}` }); }
   try { sessionStorage.removeItem('sb-running'); } catch (e) {}
   running = false; setBusy(false); prog(0, 0, cancelReq ? '中断しました' : '完了'); cancelReq = false;
 }
@@ -306,7 +314,40 @@ function setBusy(b) { const x = b || allMode; document.querySelectorAll('button.
 function cancel() { abortAll = true; cancelReq = true; if (pool) pool.cancel(); say('中断要求'); }
 
 /* ---------- 結果表示・書出し ---------- */
-function buildExport() { return { meta: { engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION, note: '合成データによる性能検証。実ゲームの再現精度の検証結果ではない', exportedAt: new Date().toISOString() }, device: deviceInfo(), records, parameterLedger: E.LEDGER, defaultRules: E.DEFAULT_RULES }; }
+const META_NOTE = '合成データによる性能検証。実ゲームの再現精度の検証結果ではない';
+function buildExport() { return { meta: { kind: 'full', engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION, note: META_NOTE, exportedAt: new Date().toISOString() }, device: deviceInfo(), records, errors, parameterLedger: E.LEDGER, defaultRules: E.DEFAULT_RULES }; }
+// 共有用の要約: 測定値と判定のみ。計算式(defaultRules)・根拠台帳・候補/編成の詳細リストは含めない
+const KEEP = ['case', 'workload', 'requestedTrials', 'completedTrials', 'elapsedMs', 'maxElapsedMs', 'runsMs', 'throughput', 'cancelLatencyMs', 'uiLagMaxMs', 'reload', 'checksum', 'checksumStable', 'eventsPerTrial', 'winsABD', 'mode', 'verdict', 'notes', 'error', 'heapMB', 'workers', 'seed', 'at'];
+function slim(r) {
+  const o = {}; for (const k of KEEP) if (r[k] != null) o[k] = r[k];
+  if (r.stages) o.stages = r.stages; if (r.counts) o.counts = r.counts; if (r.top3) o.top3 = r.top3;
+  if (r.metrics) { const m = Object.assign({}, r.metrics); delete m.baseTop10; delete m.limitedTop10; o.metrics = m; }
+  if (r.net) o.net = { cspOk: r.net.cspOk, computeAttempts: r.net.computeAttempts, addedResources: r.net.addedResources.length, mainProbe: r.net.mainProbe, workerProbe: r.net.workerProbe && (r.net.workerProbe.res || r.net.workerProbe.error) };
+  if (r.case === 'UNIT' && r.details) o.unit = { total: r.details.length, failed: r.details.filter(x => !x.ok).map(x => x.name + ': ' + x.detail) };
+  return o;
+}
+function buildSummary() { return { meta: { kind: 'summary', engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION, note: META_NOTE + '。詳細は「完全版JSONを書き出す」', exportedAt: new Date().toISOString() }, device: deviceInfo(), records: records.map(slim), errors }; }
+function shareMsg(m) { $('shareMsg').textContent = m; say(m); }
+function copyViaTextarea(t) {
+  try { const ta = $('json'); ta.value = t; ta.focus(); ta.select(); ta.setSelectionRange(0, t.length); return document.execCommand('copy'); }
+  catch (e) { recErr(e, 'execCommand(copy)', { source: 'copy' }); return false; }
+}
+async function copySummary() {
+  if (!records.length && !errors.length) { shareMsg('まだ測定結果がありません'); return; }
+  const t = JSON.stringify(buildSummary(), null, 1); $('json').value = t; let ok = false;
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(t); ok = true; } } catch (e) { recErr(e, 'clipboard.writeText', { source: 'copy' }); }
+  if (!ok) ok = copyViaTextarea(t);
+  shareMsg(ok ? `結果をコピーしました（${t.length}文字・要約版）` : 'コピーに失敗しました。下のテキスト欄を長押しして全選択→コピーしてください');
+}
+async function shareJson() {
+  if (!records.length && !errors.length) { shareMsg('まだ測定結果がありません'); return; }
+  const t = JSON.stringify(buildSummary(), null, 1); $('json').value = t; let file = null;
+  try { file = new File([t], `shinsen-bench-summary-${Date.now()}.json`, { type: 'application/json' }); } catch (e) { recErr(e, 'new File', { source: 'share' }); }
+  if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: '真戦ベンチ測定結果(要約)' }); shareMsg('共有メニューを開きました（要約版）'); }
+    catch (e) { if (e && e.name === 'AbortError') shareMsg('共有をキャンセルしました'); else { recErr(e, 'navigator.share', { source: 'share' }); shareMsg(`共有に失敗しました(${e.name}: ${e.message})。「結果をコピー」か完全版の書き出しを使ってください`); } }
+  } else shareMsg('この端末・ブラウザはファイル共有に非対応です。「結果をコピー」か「完全版JSONを書き出す」を使ってください');
+}
 function renderRecords() {
   const tb = $('rows'); tb.innerHTML = '';
   records.slice().reverse().forEach((r) => {
@@ -319,15 +360,15 @@ function renderRecords() {
 function saveLocal() { try { localStorage.setItem('sb-results', JSON.stringify(buildExport())); } catch (e) {} }
 function download() {
   const s = JSON.stringify(buildExport(), null, 2); $('json').value = s;
-  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([s], { type: 'application/json' })); a.download = `shinsen-bench-${Date.now()}.json`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { say('ダウンロード失敗。下のテキストをコピーしてください'); }
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([s], { type: 'application/json' })); a.download = `shinsen-bench-${Date.now()}.json`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { recErr(e, 'download', { source: 'download' }); shareMsg('ダウンロードに失敗。下のテキスト欄(完全版)をコピーしてください'); }
 }
 function showSaved() { try { const s = localStorage.getItem('sb-results'); if (!s) { say('保存結果なし'); return; } $('json').value = JSON.stringify(JSON.parse(s), null, 2); say('前回保存分を下に表示'); } catch (e) { say('読み出し失敗'); } }
 
 /* ---------- 起動 ---------- */
 document.querySelectorAll('button.run').forEach(b => b.addEventListener('click', () => b.dataset.case === 'ALL' ? runAll() : start(b.dataset.case)));
-$('cancel').addEventListener('click', cancel); $('dl').addEventListener('click', download); $('showSaved').addEventListener('click', showSaved);
+$('cancel').addEventListener('click', cancel); $('dl').addEventListener('click', download); $('showSaved').addEventListener('click', showSaved); $('copy').addEventListener('click', copySummary); $('share').addEventListener('click', shareJson);
 $('info').textContent = `engine ${E.ENGINE_VERSION} / fixture ${E.FIXTURE_VERSION} / secure=${window.isSecureContext} / cores=${navigator.hardwareConcurrency || '?'} / ${navigator.userAgent}`;
 if (reloadFlag) { $('reload').hidden = false; try { sessionStorage.removeItem('sb-running'); } catch (e) {} }
-window.__bench = { start, runAll, records, cfg, buildExport, cancel };
+window.__bench = { getPool, start, runAll, records, errors, cfg, buildExport, buildSummary, copySummary, shareJson, cancel };
 setBusy(false);
 })();
