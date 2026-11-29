@@ -27,3 +27,4 @@
 - `data/public-evidence-1.json` … 公開資料収集 第1便（第三者資料の転記。公式確定・検証済みではない）。
 - テスト: `node tests/phase2.js`。比較実験: `node tools/model-compare.js` → `results/phase2/`。
 - 報告書: `REPORT-phase2.md`
+- `data/NOTICE.md` … 公開資料の出典・性質・取り扱い。`data/next-collection-request.md` … 次便への依頼事項。
