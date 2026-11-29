@@ -7,7 +7,7 @@
 - ブランチ `baseline-bench-v0.1`（コミット `8c0b663`）を基準として公開。ローカルタグ `bench-v0.1-baseline` も作成（**タグのpushは実行環境のプロキシに拒否**されたため、ブランチで代替）。
 - `baseline/iphone-safari-2026-11-29.json`：iPhone実機の主要値（P01 10000試合 137ms／監督再測定143ms、P02 138ms、P05 207,360試合 3.16s／再測定3.221s、中断24ms、checksum）。
 - `tests/baseline-regression.js`：現行エンジンが基準と同一の試合結果（P01 100/1000/10000のchecksum・勝敗、P02の1位編成）を出すことを機械確認。**今回のエンジン変更（下記）は基準の挙動を一切変えていない**（全件一致）。
-- 基準版の検証ページ `dist/shinsen-bench.html`（`docs/index.html`）は無変更。
+- 基準版の検証ページ `dist/shinsen-bench.html`（`docs/index.html`）は、エンジンへの追加関数（世界seed・予測ダメージ・式の状態・innateOnly）を含めて再ビルドされた（**測定画面・探索パラメータ・試合結果は基準と同一**。回帰テストとブラウザ試験で確認）。**原本のページは `baseline-bench-v0.1` ブランチに残している**。実機の再測定をするなら、基準と比較できるよう同じ条件で実施すること。
 
 ## 2. 探索方式の比較（上位編成の取り逃しの削減）
 ### 2.1 設計（過剰適合を避ける工夫）
@@ -99,5 +99,5 @@ heavy負荷（2世界×4seed、標本小）も同傾向（25920で in上位10 �
 6. タグのpushが環境で拒否されるため、基準はブランチで保持。
 
 ## 8. 公開ページ
-- 基準の検証ページ：`…/nobunaga-shinsen-optimizer/`（`docs/index.html`、無変更）
+- 基準の検証ページ：`…/nobunaga-shinsen-optimizer/`（`docs/index.html`、挙動は基準と同一。上記参照）
 - 検証ラボ：`…/nobunaga-shinsen-optimizer/lab.html`（`docs/lab.html`）。外部通信なし(CSP)。
