@@ -290,6 +290,19 @@ async function probeMain() {
   await run('image', () => new Promise(r => { const i = new Image(); i.onerror = i.onload = () => r(); i.src = PU + '.png'; setTimeout(r, 800); }));
   probing = false; return out;
 }
+// Worker側の遮断判定: CSP違反イベント、またはイベントが無い環境では同一オリジン資源の取得が拒否されたこと(オンライン時のみ有効)で確認。
+// WebSocketはfetch/XHRと同じ connect-src で制御されるため、イベントが得られない環境では個別判定の対象外(notesに明記)
+function judgeWorkerProbe(wp) {
+  if (!wp || !wp.res) return { ok: false, how: {}, note: 'Worker応答なし' };
+  const how = {}, side = wp.side || {}, online = navigator.onLine;
+  const via = (ev, sameKey, test) => ev ? 'event:' + ev : (wp.sameOriginChecked && online && test(side[sameKey]) ? 'same-origin取得が拒否(推定)' : false);
+  how.fetch = via(wp.res.fetch, 'fetchSameOrigin', v => v === 'rejected');
+  how.xhr = via(wp.res.xhr, 'xhrSameOrigin', v => v === 'rejected');
+  how.importScripts = via(wp.res.importScripts, 'importScriptsSameOrigin', v => v === 'NetworkError');
+  how.websocket = wp.res.websocket ? 'event:' + wp.res.websocket : (how.fetch ? 'connect-src共通のためfetch遮断で代替' : false);
+  if (wp.res['main-thread']) return { ok: true, how: wp.res, note: '主スレッド実行' };
+  return { ok: Object.values(how).every(Boolean), how, note: wp.eventSupported ? '' : 'Workerでイベント非対応' };
+}
 async function runP06(c) {
   const meta = document.querySelector('meta[http-equiv="Content-Security-Policy"]'), csp = meta ? meta.content : '';
   const cspOk = /connect-src 'none'/.test(csp) && /default-src 'none'/.test(csp);
@@ -301,14 +314,14 @@ async function runP06(c) {
   const addedRes = performance.getEntriesByType('resource').slice(before).map(e => e.name.slice(0, 60)).concat(resSeen.slice(rs0));
   const computeAttempts = netAttempts - n0, computeViol = viol.length - v0;
   const mainProbe = await probeMain();
-  let workerProbe = null; if (p.mode === 'main-thread') workerProbe = { res: { 'main-thread': 'Workerなし(主スレッドの試験で代替)' }, eventSupported: true }; else try { workerProbe = await p.call(0, 'netprobe', {}); } catch (e) { workerProbe = { error: String(e.message || e) }; }
-  const mainOk = Object.values(mainProbe).every(v => v), workerOk = !!(workerProbe && workerProbe.res && Object.values(workerProbe.res).every(v => v));
+  let workerProbe = null; if (p.mode === 'main-thread') workerProbe = { res: { 'main-thread': 'Workerなし(主スレッドの試験で代替)' }, eventSupported: true }; else try { workerProbe = await p.call(0, 'netprobe', { href: location.href, noEvents: !!window.__noWorkerEvents }); } catch (e) { workerProbe = { error: String(e.message || e) }; }
+  const mainOk = Object.values(mainProbe).every(v => v), wj = judgeWorkerProbe(workerProbe), workerOk = wj.ok;
   const computeOk = computeAttempts === 0 && addedRes.length === 0 && computeViol === 0 && x.acc.n === 1000 && r.complete && blobOk;
   const ok = cspOk && computeOk && mainOk && workerOk;
   rec({ case: 'P06', workload: 'medium', requestedTrials: 1000, completedTrials: x.acc.n, checksum: String(x.acc.cs),
     verdict: ok ? '合格(CSP有・計算中の通信0・全プローブがCSPで遮断確認・JSON書出し可)' : '要確認(下記notes参照)',
-    notes: `CSP有=${cspOk} / 計算中: 通信API呼出し${computeAttempts}件・新規resource${addedRes.length}件・CSP違反${computeViol}件 / プローブ遮断(main)=${JSON.stringify(mainProbe)} (worker)=${JSON.stringify(workerProbe)} / 起動時オンライン=${navigator.onLine}。遮断はCSP違反イベントで確認(オフライン・DNS失敗では成立しない)。Workerでイベント非対応の端末では worker側がfalseとなり「要確認」。実機では機内モードでも再実行すること`,
-    net: { cspOk, csp, computeAttempts, addedResources: addedRes, netLog, mainProbe, workerProbe } });
+    notes: `CSP有=${cspOk} / 計算中: 通信API呼出し${computeAttempts}件・新規resource${addedRes.length}件・CSP違反${computeViol}件 / プローブ遮断(main)=${JSON.stringify(mainProbe)} (worker)=${JSON.stringify(wj.how)}${wj.note ? '[' + wj.note + ']' : ''} / 起動時オンライン=${navigator.onLine}。遮断はCSP違反イベントで確認(オフライン・DNS失敗では成立しない)。Workerでイベント非対応の端末では worker側がfalseとなり「要確認」。実機では機内モードでも再実行すること`,
+    net: { cspOk, csp, computeAttempts, addedResources: addedRes, netLog, mainProbe, workerProbe, workerJudge: wj.how } });
   say(`P06: ${ok ? '合格' : '要確認'} 計算中通信${computeAttempts}件 main遮断=${mainOk} worker遮断=${workerOk}`);
 }
 
@@ -358,7 +371,7 @@ function slim(r) {
   const o = {}; for (const k of KEEP) if (r[k] != null) o[k] = r[k];
   if (r.stages) o.stages = r.stages; if (r.counts) o.counts = r.counts; if (r.top3) o.top3 = r.top3;
   if (r.metrics) { const m = Object.assign({}, r.metrics); delete m.baseTop10; delete m.limitedTop10; o.metrics = m; }
-  if (r.net) o.net = { cspOk: r.net.cspOk, computeAttempts: r.net.computeAttempts, addedResources: r.net.addedResources.length, mainProbe: r.net.mainProbe, workerProbe: r.net.workerProbe && (r.net.workerProbe.res || r.net.workerProbe.error) };
+  if (r.net) o.net = { cspOk: r.net.cspOk, computeAttempts: r.net.computeAttempts, addedResources: r.net.addedResources.length, mainProbe: r.net.mainProbe, workerProbe: r.net.workerProbe && (r.net.workerProbe.res || r.net.workerProbe.error), workerJudge: r.net.workerJudge };
   if (r.case === 'UNIT' && r.details) o.unit = { total: r.details.length, failed: r.details.filter(x => !x.ok).map(x => x.name + ': ' + x.detail) };
   return o;
 }
@@ -406,6 +419,6 @@ $('cancel').addEventListener('click', cancel); $('dl').addEventListener('click',
 $('info').textContent = `engine ${E.ENGINE_VERSION} / fixture ${E.FIXTURE_VERSION} / secure=${window.isSecureContext} / cores=${navigator.hardwareConcurrency || '?'} / ${navigator.userAgent}`;
 if (envInfo().page.embeddedSuspected) $('embedWarn').hidden = false;
 if (reloadFlag) { $('reload').hidden = false; try { sessionStorage.removeItem('sb-running'); } catch (e) {} }
-window.__bench = { getPool, start, runAll, records, errors, cfg, buildExport, buildSummary, copySummary, shareJson, cancel };
+window.__bench = { setNoWorkerEvents: (v) => { window.__noWorkerEvents = v; }, getPool, start, runAll, records, errors, cfg, buildExport, buildSummary, copySummary, shareJson, cancel };
 setBusy(false);
 })();
