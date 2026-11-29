@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; worker-src blob:; child-src blob:; connect-src 'none'; img-src data:">
+<title>真戦 編成最適化 性能検証 bench-v0.1</title>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--ink:#1f2a33;--mut:#5a6b78;--line:#cfdae1;--acc:#176587;--ok:#1b7a3a;--ng:#a02b2b}
+@media(prefers-color-scheme:dark){:root{--bg:#12191f;--card:#1b252d;--ink:#e4ecf1;--mut:#9bb0be;--line:#33444f;--acc:#6bb8d6;--ok:#6fd08c;--ng:#ff8c8c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Hiragino Sans",sans-serif}
+header{padding:1rem 16px;background:#172c3a;color:#fff}header h1{font-size:1.2rem;margin:.2rem 0}header p{margin:.2rem 0;font-size:.85rem;color:#cfe0e8}
+main{max-width:980px;margin:auto;padding:12px 16px 40px}section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0}
+h2{font-size:1.05rem;margin:0 0 .5rem;color:var(--acc)}.warn{border-left:4px solid var(--ng);padding:.5rem .8rem;background:rgba(160,43,43,.08);font-size:.9rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}label{display:block;font-size:.8rem;color:var(--mut)}
+input,select,textarea{width:100%;font:inherit;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;margin:3px 3px 3px 0}button.sub{background:transparent;color:var(--acc)}button:disabled{opacity:.45}
+.bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin:.4rem 0}.bar div{height:100%;width:0;background:var(--acc)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:640px;font-size:.85rem}td,th{border:1px solid var(--line);padding:5px 7px;text-align:left;vertical-align:top}th{background:rgba(23,101,135,.12)}
+td.ok,li.ok{color:var(--ok)}td.ng,li.ng{color:var(--ng)}pre,textarea{font:12px/1.5 ui-monospace,monospace}pre{background:var(--bg);padding:8px;border-radius:6px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-all}
+ul{padding-left:1.1rem;margin:.3rem 0;font-size:.85rem}.small{font-size:.8rem;color:var(--mut);word-break:break-all}
+</style></head><body>
+<header><p>第0工程｜性能検証ページ</p><h1>真戦 端末内編成最適化 ベンチマーク（bench-v0.1）</h1><p>合成データ synthetic-v1／計算は端末内で完結（外部通信はCSPで遮断）</p></header>
+<main>
+<section><div class="warn"><b>注意：</b>このページの戦闘式・データは<b>合成の仮置き</b>で、実ゲームの再現精度を示すものではありません。測るのは処理性能・安定性・再現性・探索品質だけです。PC/ヘッドレスの結果を iPhone/iPad 実機の合格として扱わないでください。</div>
+<p id="reload" class="warn" hidden>前回の実行中にリロードまたはクラッシュした可能性があります（P03の reload=true として記録されます）。</p></section>
+
+<section><h2>1. 端末・条件</h2><div class="grid">
+<div><label>端末型式（手入力）</label><input id="device" placeholder="例: iPhone 15 / iPad Air"></div>
+<div><label>充電中</label><select id="charging"><option>不明</option><option>はい</option><option>いいえ</option></select></div>
+<div><label>低電力モード</label><select id="lowpower"><option>不明</option><option>オン</option><option>オフ</option></select></div>
+<div><label>Worker数</label><select id="workers"><option value="1" selected>1（必須比較）</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
+<div><label>乱数seed</label><input id="seed" type="number" value="42"></div>
+<div><label>負荷</label><select id="workload"><option value="all">全て(light/medium/heavy)</option><option value="light">light</option><option value="medium" selected>medium</option><option value="heavy">heavy</option></select></div>
+<div><label>反復回数（ウォームアップ除く）</label><input id="repeats" type="number" value="3" min="1"></div>
+<div><label>探索モード</label><select id="mode"><option value="normal">通常</option><option value="precise">精密(試行数増)</option></select></div>
+<div><label>P03 自動中断(秒,最大60)</label><input id="cancelSec" type="number" value="3" min="1" max="60"></div>
+<div><label>P05 基準の試合数/敵</label><input id="p5trials" type="number" value="64" min="8"></div>
+</div>
+<p>P01の試合数：<label style="display:inline"><input class="sz" type="checkbox" value="100" checked style="width:auto"> 100</label>
+<label style="display:inline"><input class="sz" type="checkbox" value="1000" checked style="width:auto"> 1000</label>
+<label style="display:inline"><input class="sz" type="checkbox" value="10000" checked style="width:auto"> 10000</label></p>
+<p class="small" id="info"></p></section>
+
+<section><h2>2. 実行</h2>
+<button class="run" data-case="UNIT">単体テスト</button><button class="run" data-case="P01">P01 戦闘速度</button><button class="run" data-case="P02">P02 探索</button><button class="run" data-case="P03">P03 安定性・中断</button><button class="run" data-case="P04">P04 再現性</button><button class="run" data-case="P05">P05 探索品質</button><button class="run" data-case="P06">P06 オフライン</button>
+<button class="run sub" data-case="ALL">全部実行</button><button id="cancel" class="sub" disabled>中断</button>
+<div class="bar"><div id="bar"></div></div><div id="plabel" class="small">待機中</div>
+<ul id="tests"></ul><pre id="log"></pre></section>
+
+<section><h2>3. 結果</h2><div class="scroll"><table><thead><tr><th>ケース</th><th>負荷</th><th>試合数</th><th>中央値ms</th><th>試合/s</th><th>中断ms</th><th>判定</th></tr></thead><tbody id="rows"></tbody></table></div>
+<button id="dl">JSONを書き出す</button><button id="showSaved" class="sub">前回保存分を表示</button>
+<label>JSON（コピー用。根拠台帳・既定ルールを含む）</label><textarea id="json" rows="8" readonly></textarea></section>
+</main>
+<script id="engine">{{ENGINE}}</script>
+<script id="tests-src">{{TESTS}}</script>
+<script id="worker-src" type="text/plain">{{WORKER}}</script>
+<script id="app">{{APP}}</script>
+</body></html>

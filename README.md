@@ -1,0 +1,11 @@
+# nobunaga-shinsen-optimizer
+
+信長の野望 真戦 端末内編成最適化エンジン — 第0工程（性能検証試作 bench-v0.1）。
+
+- `dist/shinsen-bench.html` … iPhone/iPad で実行する検証ページ（単一ファイル・外部通信なし）
+- `src/` … エンジン(`engine.js`)・単体テスト(`tests.js`)・Worker・UI。`node build.js` で dist を再生成
+- `tests/run.js` … 単体テスト（`node tests/run.js`）。`tests/browser.js` … Playwrightでの自動実行
+- `results/` … PC(ヘッドレスChromium)での測定JSON。**実機測定ではない**
+- `REPORT.md` … 実装内容・検証結果・未解決事項
+
+戦闘式・データは合成の仮置きで、実ゲームの再現精度を示すものではありません。探索パラメータは性能測定の基準として固定（実機測定後に改善設計）。

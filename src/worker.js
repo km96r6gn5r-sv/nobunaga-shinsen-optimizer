@@ -1,0 +1,32 @@
+/* Worker本体。エンジンの後ろに連結して使う。通信は一切しない。 */
+(function () {
+const E = self.ShinsenEngine; let cancelled = false; const cache = {};
+const fxOf = (w) => cache[w] || (cache[w] = E.makeFixture(w));
+const yieldFn = () => new Promise(r => setTimeout(r, 0));
+const ctlFor = (id) => E.mkCtl({ yield: yieldFn, cancelled: () => cancelled, onProgress: (n) => postMessage({ id, type: 'progress', done: n }) });
+const handlers = {
+  async ping() { return 'pong'; },
+  async trials(a, id) {
+    const fx = fxOf(a.workload), c = E.prepare(fx, fx.enemies[a.teams[0]], fx.enemies[a.teams[1]], E.makeRules(a.rules));
+    const t0 = E.now(), r = await E.runTrialsAsync(c, a.seed, a.from, a.to, E.newAcc(), ctlFor(id));
+    return { acc: r.acc, cancelled: r.cancelled, ms: E.now() - t0 };
+  },
+  async eval(a, id) {
+    const fx = fxOf(a.workload), out = new Array(a.cands.length), t0 = E.now();
+    await E.evalBlock(fx, E.makeRules(a.rules), a.cands, a.enemies, a.trials, a.seedBase, ctlFor(id), out);
+    return { res: out, cancelled: cancelled, ms: E.now() - t0 };
+  },
+  async replay(a) {
+    const fx = fxOf(a.workload), c = E.prepare(fx, fx.enemies[a.teams[0]], fx.enemies[a.teams[1]], E.makeRules(a.rules)), log = [];
+    E.runBattle(c, E.hash32(a.seed, a.idx), log);
+    const s = JSON.stringify(log); return { len: log.length, hash: E.hash32(s.length, s.split('').reduce((h, ch) => E.hash32(h, ch.charCodeAt(0)), 7)), cs: c.s.cs };
+  },
+};
+self.onmessage = async (e) => {
+  const m = e.data;
+  if (m.cmd === 'cancel') { cancelled = true; return; }
+  cancelled = false;
+  try { postMessage({ id: m.id, type: 'done', result: await handlers[m.cmd](m.args, m.id) }); }
+  catch (err) { postMessage({ id: m.id, type: 'error', error: String(err && err.stack || err) }); }
+};
+})();

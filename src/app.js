@@ -1,0 +1,280 @@
+(function () {
+'use strict';
+const E = ShinsenEngine, $ = (id) => document.getElementById(id);
+const records = [], logLines = [];
+let pool = null, poolSpawnMs = null, cancelReq = false, running = false, tests = null;
+
+/* ---------- ユーティリティ ---------- */
+const median = (a) => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const fmt = (x, d = 0) => x == null ? '-' : Number(x).toFixed(d);
+function say(m) { const t = new Date().toLocaleTimeString('ja-JP'); logLines.push(t + ' ' + m); const el = $('log'); el.textContent = logLines.slice(-300).join('\n'); el.scrollTop = el.scrollHeight; }
+function prog(done, total, label) { $('bar').style.width = (total ? Math.min(100, 100 * done / total) : 0) + '%'; $('plabel').textContent = label + (total ? ` ${done}/${total}` : ''); }
+const lag = { max: 0, last: performance.now() };
+setInterval(() => { const t = performance.now(); lag.max = Math.max(lag.max, t - lag.last - 50); lag.last = t; }, 50);
+const cfg = () => ({
+  workers: +$('workers').value, seed: +$('seed').value | 0, repeats: Math.max(1, +$('repeats').value | 0),
+  wls: $('workload').value === 'all' ? ['light', 'medium', 'heavy'] : [$('workload').value],
+  sizes: [...document.querySelectorAll('.sz:checked')].map(x => +x.value), mode: $('mode').value, cancelSec: Math.min(60, Math.max(1, +$('cancelSec').value || 3)),
+  p5trials: Math.max(8, +$('p5trials').value | 0),
+});
+function deviceInfo() {
+  const ua = navigator.userAgent;
+  const os = (ua.match(/(iPhone OS|CPU OS|Android|Mac OS X|Windows NT|Linux)[ _\/]?([\d._]*)/) || [])[0] || 'unknown';
+  const br = (ua.match(/(Version\/[\d.]+ .*Safari|CriOS\/[\d.]+|Chrome\/[\d.]+|Firefox\/[\d.]+|FxiOS\/[\d.]+)/) || [])[0] || 'unknown';
+  return { device: $('device').value || '(未入力)', os: os.replace(/_/g, '.'), browser: br, ua, secureContext: window.isSecureContext, hardwareConcurrency: navigator.hardwareConcurrency || null,
+    deviceMemoryGB: navigator.deviceMemory || null, charging: $('charging').value, lowPowerMode: $('lowpower').value, visibility: document.visibilityState,
+    networkState: navigator.onLine ? 'online' : 'offline', screen: `${screen.width}x${screen.height}@${devicePixelRatio}` };
+}
+function heapMB() { return (performance.memory && performance.memory.usedJSHeapSize) ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(1) : null; }
+function rec(o) {
+  const c = cfg(), r = Object.assign({ engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION }, deviceInfo(), { workers: c.workers, seed: c.seed,
+    case: null, workload: null, requestedTrials: null, completedTrials: null, elapsedMs: null, throughput: null, cancelLatencyMs: null, reload: reloadFlag,
+    checksum: null, notes: null, at: new Date().toISOString(), heapMB: heapMB(), uiLagMaxMs: Math.round(lag.max) }, o);
+  records.push(r); renderRecords(); saveLocal(); return r;
+}
+
+/* ---------- Pool ---------- */
+class Pool {
+  constructor(n) {
+    this.n = n; this.ws = []; this.pend = new Map(); this.seq = 1;
+    const src = $('engine').textContent + '\n' + $('worker-src').textContent;
+    this.url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    for (let i = 0; i < n; i++) {
+      const w = new Worker(this.url);
+      w.onmessage = (e) => this._msg(e.data);
+      w.onerror = (e) => { say('Workerエラー: ' + (e.message || e)); for (const p of this.pend.values()) p.rej(new Error(e.message || 'worker error')); this.pend.clear(); };
+      this.ws.push(w);
+    }
+  }
+  call(i, cmd, args, onProg) { return new Promise((res, rej) => { const id = this.seq++; this.pend.set(id, { res, rej, onProg }); this.ws[i].postMessage({ id, cmd, args }); }); }
+  _msg(m) { const p = this.pend.get(m.id); if (!p) return; if (m.type === 'progress') { p.onProg && p.onProg(m); return; } this.pend.delete(m.id); m.type === 'error' ? p.rej(new Error(m.error)) : p.res(m.result); }
+  cancel() { this.ws.forEach(w => w.postMessage({ cmd: 'cancel' })); }
+  terminate() { this.ws.forEach(w => w.terminate()); URL.revokeObjectURL(this.url); }
+}
+async function getPool(n) {
+  if (pool && pool.n === n) return pool;
+  if (pool) pool.terminate();
+  const t = performance.now(); pool = new Pool(n);
+  await Promise.all(pool.ws.map((_, i) => pool.call(i, 'ping', {})));
+  poolSpawnMs = performance.now() - t; say(`Worker ${n}個 起動 ${fmt(poolSpawnMs)}ms`); return pool;
+}
+const fxCache = {}; const fxMain = (w) => fxCache[w] || (fxCache[w] = E.makeFixture(w));
+const TEAMS = [0, 1];
+
+async function trialsPool(p, wl, N, seed, rules, onProg) {
+  const W = p.n, per = Math.ceil(N / W), done = new Array(W).fill(0), t0 = performance.now(), ps = [];
+  for (let i = 0; i < W; i++) {
+    const from = i * per, to = Math.min(N, from + per); if (from >= to) continue;
+    ps.push(p.call(i, 'trials', { workload: wl, seed, from, to, teams: TEAMS, rules }, (m) => { done[i] = m.done; onProg && onProg(done.reduce((a, b) => a + b, 0), N); }));
+  }
+  const rs = await Promise.all(ps), acc = E.newAcc(); let cancelled = false;
+  for (const r of rs) { E.mergeAcc(acc, r.acc); cancelled = cancelled || r.cancelled; }
+  return { acc, ms: performance.now() - t0, cancelled };
+}
+function evalFnPool(p, wl, rules) {
+  return async (cands, enemies, trials, seedBase) => {
+    const W = p.n, per = Math.ceil(cands.length / W), ps = [], offs = [];
+    for (let i = 0; i < W; i++) {
+      const a = i * per, b = Math.min(cands.length, a + per); if (a >= b) continue; offs.push(a);
+      ps.push(p.call(i, 'eval', { workload: wl, rules, cands: cands.slice(a, b), enemies, trials, seedBase }));
+    }
+    const rs = await Promise.all(ps), out = new Array(cands.length).fill(undefined);
+    rs.forEach((r, k) => { for (let j = 0; j < r.res.length; j++) out[offs[k] + j] = r.res[j]; });
+    return out;
+  };
+}
+const sumTrials = (acc) => acc.w.join('/');
+
+/* ---------- P01 ---------- */
+async function runP01(c) {
+  const p = await getPool(c.workers);
+  for (const wl of c.wls) {
+    await trialsPool(p, wl, 300, c.seed, null); // ウォームアップ
+    for (const N of c.sizes) {
+      if (cancelReq) return; const ms = [], css = new Set(); let done = 0, ev = 0, wins = '';
+      for (let r = 0; r < c.repeats && !cancelReq; r++) {
+        prog(0, N, `P01 ${wl} ${N}試合 (${r + 1}/${c.repeats})`);
+        const x = await trialsPool(p, wl, N, c.seed, null, (d, t) => prog(d, t, `P01 ${wl} ${N}試合 (${r + 1}/${c.repeats})`));
+        if (x.cancelled) break; ms.push(x.ms); css.add(x.acc.cs); done = x.acc.n; ev = x.acc.ev; wins = sumTrials(x.acc);
+      }
+      if (!ms.length) continue; const med = median(ms), mx = Math.max(...ms);
+      const lim = N === 1000 ? 2000 : N === 10000 ? 15000 : null;
+      const verdict = lim == null ? '参考(目標なし)' : med <= lim ? `合格(目標${lim}ms以内)` : `未達(目標${lim}ms)`;
+      rec({ case: 'P01', workload: wl, requestedTrials: N, completedTrials: done, elapsedMs: +med.toFixed(1), maxElapsedMs: +mx.toFixed(1), runsMs: ms.map(v => +v.toFixed(1)),
+        throughput: +(N / (med / 1000)).toFixed(0), checksum: [...css].join(','), checksumStable: css.size === 1, eventsPerTrial: +(ev / done).toFixed(1), winsABD: wins,
+        verdict, notes: `中央値/最遅値(${ms.length}回)。ウォームアップ1回(300試合)除外。Worker起動${fmt(poolSpawnMs)}ms除外` });
+      say(`P01 ${wl} ${N}: 中央値${fmt(med)}ms 最遅${fmt(mx)}ms ${fmt(N / (med / 1000))}試合/s → ${verdict}`);
+    }
+  }
+}
+
+/* ---------- P02 ---------- */
+function p2params(c, nGen) {
+  const x = c.mode === 'precise' ? 4 : 1;
+  return { nGen: nGen || 1500, keep: 100, explore: 0.2, s1Trials: 16 * (x > 1 ? 2 : 1), s2Top: 10, s2Trials: 128 * x, seed: c.seed };
+}
+async function pipelineOnce(p, wl, c, onStage) {
+  const fx = fxMain(wl), rules = E.makeRules();
+  return E.searchPipeline({ fixture: fx, enemies: fx.enemies, evalFn: evalFnPool(p, wl, rules), params: p2params(c), onStage, cancelled: () => cancelReq });
+}
+async function runP02(c) {
+  const p = await getPool(c.workers);
+  for (const wl of c.wls) {
+    await pipelineOnce(p, wl, Object.assign({}, c, { seed: c.seed + 1000 })); // ウォームアップ
+    const totals = [], stageMs = []; let last = null;
+    for (let r = 0; r < c.repeats && !cancelReq; r++) {
+      prog(0, 0, `P02 ${wl} 探索 (${r + 1}/${c.repeats})`); const t0 = performance.now();
+      last = await pipelineOnce(p, wl, c, (s) => prog(0, 0, `P02 ${wl} ${s} (${r + 1}/${c.repeats})`));
+      totals.push(performance.now() - t0); stageMs.push(last.stages.map(s => Math.round(s.ms)));
+    }
+    if (!last) continue; const med = median(totals);
+    const verdict = med <= 15000 ? '目標付近(15秒以内)' : med <= 25000 ? '要検討(15〜25秒)' : '未達(25秒超)';
+    rec({ case: 'P02', workload: wl, requestedTrials: last.counts.battles, completedTrials: last.counts.battles, elapsedMs: +med.toFixed(0), maxElapsedMs: +Math.max(...totals).toFixed(0), runsMs: totals.map(Math.round),
+      throughput: +(last.counts.battles / (med / 1000)).toFixed(0), mode: c.mode, stages: last.stages.map(s => ({ name: s.name, medianMs: Math.round(median(stageMs.map(a => a[last.stages.indexOf(s)]))), n: s.n, battles: s.battles || 0 })),
+      counts: last.counts, top3: last.top.slice(0, 3).map(t => ({ team: E.teamKey(t.team), score: +t.score.toFixed(1), ci95: +t.ci.toFixed(1), worstEnemy: +t.worst.toFixed(1) })),
+      checksum: E.hash32(1, Math.round(last.top[0].score * 100)) + ':' + E.teamKey(last.top[0].team), verdict, notes: '1回ウォームアップ除外。生成/採点/試行の時間を分離。「検索済み候補内の上位」であり最強の保証ではない' });
+    say(`P02 ${wl}: 中央値${fmt(med)}ms (内訳 ${last.stages.map(s => s.name + Math.round(s.ms) + 'ms').join(' / ')}) → ${verdict}`);
+  }
+}
+
+/* ---------- P03 ---------- */
+async function runP03(c) {
+  const p = await getPool(c.workers), wl = c.wls[c.wls.length > 1 ? 1 : 0];
+  lag.max = 0; let ok = true, sig = null, notes = [];
+  for (let i = 0; i < 3 && !cancelReq; i++) {
+    prog(0, 0, `P03 連続実行 ${i + 1}/3`);
+    try { const r = await pipelineOnce(p, wl, c); const s = E.teamKey(r.top[0].team) + '@' + r.top[0].score.toFixed(2); if (sig && s !== sig) { ok = false; notes.push('連続実行で結果不一致'); } sig = s; }
+    catch (e) { ok = false; notes.push('例外: ' + e.message); break; }
+  }
+  const lagA = Math.round(lag.max);
+  rec({ case: 'P03', workload: wl, requestedTrials: 3, completedTrials: ok ? 3 : null, elapsedMs: null, verdict: ok ? '連続3回完走・結果一致' : '不合格', notes: ['連続3回(通常モード探索)', ...notes].join(' / '), uiLagMaxMs: lagA, checksum: sig });
+  say(`P03a: 連続3回 ${ok ? 'OK' : 'NG'} UI遅延最大${lagA}ms`);
+  if (cancelReq) return;
+  // 重負荷を中断
+  lag.max = 0; const heavyN = 5000000, t0 = performance.now(); let done = 0, cancelAt = null;
+  const pr = trialsPool(p, 'heavy', heavyN, c.seed, null, (d) => { done = d; prog(d, heavyN, `P03 重負荷(${c.cancelSec}秒後に自動中断)`); });
+  await new Promise(r => setTimeout(r, c.cancelSec * 1000));
+  cancelAt = performance.now(); p.cancel(); const x = await pr, latency = performance.now() - cancelAt;
+  const ok2 = x.cancelled && latency <= 500;
+  rec({ case: 'P03', workload: 'heavy', requestedTrials: heavyN, completedTrials: x.acc.n, elapsedMs: +(performance.now() - t0).toFixed(0), cancelLatencyMs: +latency.toFixed(0), uiLagMaxMs: Math.round(lag.max),
+    verdict: ok2 ? `中断成功(${fmt(latency)}ms ≤ 500ms目標)` : `要確認(中断${x.cancelled ? '成功' : '失敗'}, ${fmt(latency)}ms)`, notes: `${c.cancelSec}秒後に自動中断。スクロール反応・熱・電池は手動観察して記録すること` });
+  say(`P03b: 中断遅延${fmt(latency)}ms 完了試合${x.acc.n}`);
+}
+
+/* ---------- P04 ---------- */
+async function runP04(c) {
+  const wl = c.wls[0], N = 1000, res = [];
+  for (const W of [1, 2, 4]) {
+    const p = await getPool(W); prog(0, 0, `P04 Worker${W}`);
+    for (let k = 0; k < (W === 1 ? 2 : 1); k++) { const x = await trialsPool(p, wl, N, c.seed, null); res.push({ W, run: k, cs: x.acc.cs, w: x.acc.w.join('/'), ev: x.acc.ev }); }
+  }
+  const same = res.every(r => r.cs === res[0].cs && r.w === res[0].w && r.ev === res[0].ev);
+  // 1試合の詳細ログ: Worker内と主スレッドで一致
+  const p1 = await getPool(1), rw = await p1.call(0, 'replay', { workload: wl, seed: c.seed, idx: 0, teams: TEAMS });
+  const fx = fxMain(wl), cx = E.prepare(fx, fx.enemies[0], fx.enemies[1], E.makeRules()), log = []; E.runBattle(cx, E.hash32(c.seed, 0), log);
+  const s = JSON.stringify(log); let h = 7; for (let i = 0; i < s.length; i++) h = E.hash32(h, s.charCodeAt(i)); const mainHash = E.hash32(s.length, h);
+  const logSame = rw.hash === mainHash && rw.len === log.length;
+  rec({ case: 'P04', workload: wl, requestedTrials: N, completedTrials: N, checksum: String(res[0].cs), verdict: same && logSame ? '合格(Worker1/2/4・再実行で集計一致、1試合ログ一致)' : '不合格', notes: `集計一致=${same} 1試合ログ一致=${logSame} / ${res.map(r => `W${r.W}:${r.cs}`).join(' ')}`, details: res });
+  say(`P04: ${same && logSame ? '一致' : '不一致あり'}`);
+}
+
+/* ---------- P05 ---------- */
+async function runP05(c) {
+  const wl = c.wls[c.wls.length > 1 ? 1 : 0], p = await getPool(c.workers), fx = fxMain(wl), rules = E.makeRules();
+  // 小規模プール: 同一兵種の武将4名＋その兵種に適性のある追加戦法6種(適性外で全候補が非合法になるのを避ける)
+  const ty = fx.generals[0].type, genIds = fx.generals.filter(g => g.type === ty).slice(0, 4).map(g => g.id);
+  const tacIds = fx.tactics.filter(t => t.id >= 30 && (t.allowed & (1 << ty))).slice(0, 6).map(t => t.id), cons = { costLimit: 99 };
+  const all = E.enumerateCandidates(fx, genIds, tacIds, cons);
+  if (all.length < 20) throw new Error('小規模プールの候補が少なすぎる: ' + all.length);
+  prog(0, 0, `P05 全列挙 ${all.length}候補`); const ef = evalFnPool(p, wl, rules), T0 = performance.now();
+  const base = await ef(all, fx.enemies, c.p5trials, E.hash32(c.seed, 3)); const baseMs = performance.now() - T0;
+  if (cancelReq) return;
+  const idx = all.map((t, i) => i).sort((a, b) => base[b].score - base[a].score), bk = (i) => E.teamKey(all[i]);
+  const baseTop = idx.slice(0, 10), bestScore = base[idx[0]].score, baseScoreByKey = new Map(all.map((t, i) => [bk(i), base[i].score]));
+  // 限定探索: 小規模プールから部分サンプリング
+  const T1 = performance.now();
+  const r = await E.searchPipeline({ fixture: fx, enemies: fx.enemies, evalFn: ef, params: { nGen: 400, keep: 100, explore: 0.2, s1Trials: 16, s2Top: 10, s2Trials: 128, seed: c.seed, cons, pools: { gen: genIds, tac: tacIds } }, cancelled: () => cancelReq });
+  const limMs = performance.now() - T1;
+  const evalSet = new Set(r.evaluated.map(E.teamKey)), topSet = new Set(r.top.map(t => E.teamKey(t.team)));
+  const missedEval = baseTop.filter(i => !evalSet.has(bk(i))).length, recall = baseTop.filter(i => topSet.has(bk(i))).length;
+  const pipeBestBase = baseScoreByKey.get(E.teamKey(r.top[0].team)), gap = 100 * (bestScore - pipeBestBase) / Math.max(bestScore, 1e-9);
+  const ok = gap <= 5;
+  rec({ case: 'P05', workload: wl, requestedTrials: all.length * 3 * c.p5trials, completedTrials: all.length * 3 * c.p5trials, elapsedMs: +baseMs.toFixed(0), verdict: ok ? `暫定合格(基準最良に対し${gap.toFixed(2)}% ≤ 5%)` : `未達(差${gap.toFixed(2)}% > 5%)`,
+    notes: `全列挙${all.length}候補(同一兵種の武将4/追加戦法6、副将順・戦法順を正規化済)・基準は各候補×敵3×${c.p5trials}試合(共通seed)。スコア=勝1・敗0・引分=残存兵力比の百分率。基準自体にも標本誤差あり(±数pt)。限定探索${fmt(limMs)}ms(全列挙${fmt(baseMs)}ms)`,
+    metrics: { candidates: all.length, evaluatedByLimited: r.evaluated.length, baseBest: +bestScore.toFixed(2), limitedBestBaseScore: +pipeBestBase.toFixed(2), scoreGapPct: +gap.toFixed(2), top10Recall: recall, baseTop10MissedBeforeStage1: missedEval,
+      baseTop10: baseTop.map(i => ({ team: bk(i), score: +base[i].score.toFixed(1) })), limitedTop10: r.top.map(t => ({ team: E.teamKey(t.team), score: +t.score.toFixed(1), baseScore: +(baseScoreByKey.get(E.teamKey(t.team)) || 0).toFixed(1) })), limitedMs: Math.round(limMs), fullMs: Math.round(baseMs) } });
+  say(`P05: 上位10再現率${recall}/10 取り逃し(段階1前)${missedEval} スコア差${gap.toFixed(2)}% → ${ok ? '暫定合格' : '未達'}`);
+}
+
+/* ---------- P06 ---------- */
+let cspViol = 0; document.addEventListener('securitypolicyviolation', () => { cspViol++; });
+const resCount = () => performance.getEntriesByType('resource').length;
+async function runP06(c) {
+  const before = resCount(), v0 = cspViol, c2 = Object.assign({}, c, { wls: ['medium'], repeats: 1 });
+  const nOffline = !navigator.onLine;
+  let fetchBlocked = null; try { await fetch('https://example.invalid/ping', { mode: 'no-cors' }); fetchBlocked = false; } catch (e) { fetchBlocked = true; }
+  const v1 = cspViol; const p = await getPool(c.workers);
+  const x = await trialsPool(p, 'medium', 1000, c.seed, null); const r = await pipelineOnce(p, 'medium', Object.assign({}, c2, { mode: 'normal' }));
+  const json = JSON.stringify(buildExport()); const blobOk = (new Blob([json])).size > 0;
+  const added = performance.getEntriesByType('resource').slice(before).map(e => e.name.slice(0, 60));
+  const ok = added.length === 0 && fetchBlocked && x.acc.n === 1000 && r.top.length > 0 && blobOk;
+  rec({ case: 'P06', workload: 'medium', requestedTrials: 1000, completedTrials: x.acc.n, verdict: ok ? '合格(計算中の通信0、fetchはCSPで遮断、JSON書出し可)' : '要確認', checksum: String(x.acc.cs),
+    notes: `新規resource=${added.length} fetch遮断=${fetchBlocked} CSP違反(意図した試行分を含む)=${cspViol - v0} 計算前の試行で${v1 - v0}件 / 起動時オフライン=${nOffline}。実機では機内モードでも再実行して確認すること`, addedResources: added });
+  say(`P06: 新規リソース${added.length}件, fetch遮断=${fetchBlocked}`);
+}
+
+/* ---------- 単体テスト ---------- */
+async function runUnit() {
+  const list = $('tests'); list.innerHTML = '';
+  const res = await ShinsenTests.run((r) => { const li = document.createElement('li'); li.className = r.ok ? 'ok' : 'ng'; li.textContent = `${r.ok ? '✔' : '✘'} ${r.name} — ${r.detail}`; list.appendChild(li); });
+  tests = res; const f = res.filter(r => !r.ok).length;
+  rec({ case: 'UNIT', verdict: f ? `${f}件失敗` : `${res.length}/${res.length}合格`, notes: '主スレッド上で実行', details: res });
+  say(`単体テスト ${res.length - f}/${res.length}`);
+}
+
+/* ---------- 実行制御 ---------- */
+const CASES = { P01: runP01, P02: runP02, P03: runP03, P04: runP04, P05: runP05, P06: runP06, UNIT: runUnit };
+let reloadFlag = false;
+try { if (sessionStorage.getItem('sb-running')) reloadFlag = true; } catch (e) {}
+async function start(name) {
+  if (running) return; running = true; cancelReq = false; setBusy(true);
+  try { sessionStorage.setItem('sb-running', name); } catch (e) {}
+  const c = cfg(); lag.max = 0;
+  try { say(`開始 ${name} (workers=${c.workers}, seed=${c.seed})`); await CASES[name](c); }
+  catch (e) { say('エラー: ' + (e && e.message || e)); rec({ case: name, verdict: 'エラー', notes: String(e && e.stack || e) }); }
+  try { sessionStorage.removeItem('sb-running'); } catch (e) {}
+  running = false; setBusy(false); prog(0, 0, cancelReq ? '中断しました' : '完了'); cancelReq = false;
+}
+async function runAll() {
+  if (running) return; await start('UNIT');
+  for (const n of ['P01', 'P02', 'P04', 'P05', 'P03', 'P06']) { if (cancelReq) break; await start(n); }
+}
+function setBusy(b) { document.querySelectorAll('button.run').forEach(x => x.disabled = b); $('cancel').disabled = !b; }
+function cancel() { cancelReq = true; if (pool) pool.cancel(); say('中断要求'); }
+
+/* ---------- 結果表示・書出し ---------- */
+function buildExport() { return { meta: { engineVersion: E.ENGINE_VERSION, fixtureVersion: E.FIXTURE_VERSION, note: '合成データによる性能検証。実ゲームの再現精度の検証結果ではない', exportedAt: new Date().toISOString() }, device: deviceInfo(), records, parameterLedger: E.LEDGER, defaultRules: E.DEFAULT_RULES }; }
+function renderRecords() {
+  const tb = $('rows'); tb.innerHTML = '';
+  records.slice().reverse().forEach((r) => {
+    const tr = document.createElement('tr');
+    const cells = [r.case, r.workload || '-', r.requestedTrials != null ? r.requestedTrials : '-', r.elapsedMs != null ? fmt(r.elapsedMs) + (r.maxElapsedMs ? ` (最遅${fmt(r.maxElapsedMs)})` : '') : '-', r.throughput != null ? r.throughput : '-', r.cancelLatencyMs != null ? r.cancelLatencyMs : '-', r.verdict || '-'];
+    cells.forEach((v, i) => { const td = document.createElement('td'); td.textContent = v; if (i === 6) td.className = /不合格|未達|エラー|失敗/.test(v) ? 'ng' : /合格|成功|一致|目標付近/.test(v) ? 'ok' : ''; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+}
+function saveLocal() { try { localStorage.setItem('sb-results', JSON.stringify(buildExport())); } catch (e) {} }
+function download() {
+  const s = JSON.stringify(buildExport(), null, 2); $('json').value = s;
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([s], { type: 'application/json' })); a.download = `shinsen-bench-${Date.now()}.json`; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { say('ダウンロード失敗。下のテキストをコピーしてください'); }
+}
+function showSaved() { try { const s = localStorage.getItem('sb-results'); if (!s) { say('保存結果なし'); return; } $('json').value = JSON.stringify(JSON.parse(s), null, 2); say('前回保存分を下に表示'); } catch (e) { say('読み出し失敗'); } }
+
+/* ---------- 起動 ---------- */
+document.querySelectorAll('button.run').forEach(b => b.addEventListener('click', () => b.dataset.case === 'ALL' ? runAll() : start(b.dataset.case)));
+$('cancel').addEventListener('click', cancel); $('dl').addEventListener('click', download); $('showSaved').addEventListener('click', showSaved);
+$('info').textContent = `engine ${E.ENGINE_VERSION} / fixture ${E.FIXTURE_VERSION} / secure=${window.isSecureContext} / cores=${navigator.hardwareConcurrency || '?'} / ${navigator.userAgent}`;
+if (reloadFlag) { $('reload').hidden = false; try { sessionStorage.removeItem('sb-running'); } catch (e) {} }
+window.__bench = { start, runAll, records, cfg, buildExport, cancel };
+setBusy(false);
+})();

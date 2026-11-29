@@ -1,0 +1,453 @@
+{
+  "meta": {
+    "engineVersion": "bench-v0.1",
+    "fixtureVersion": "synthetic-v1",
+    "note": "合成データによる性能検証。実ゲームの再現精度の検証結果ではない",
+    "exportedAt": "2026-11-29T10:00:09.692Z"
+  },
+  "device": {
+    "device": "headless-chromium(参考値)",
+    "os": "Linux ",
+    "browser": "Chrome/158.0.8127.36",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+    "secureContext": true,
+    "hardwareConcurrency": 4,
+    "deviceMemoryGB": 16,
+    "charging": "不明",
+    "lowPowerMode": "不明",
+    "visibility": "visible",
+    "networkState": "online",
+    "screen": "1280x720@1"
+  },
+  "records": [
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 2,
+      "seed": 42,
+      "case": "P05",
+      "workload": "medium",
+      "requestedTrials": 207360,
+      "completedTrials": 207360,
+      "elapsedMs": 4653,
+      "throughput": null,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": null,
+      "notes": "全列挙1080候補(同一兵種の武将4/追加戦法6、副将順・戦法順を正規化済)・基準は各候補×敵3×64試合(共通seed)。スコア=勝1・敗0・引分=残存兵力比の百分率。基準自体にも標本誤差あり(±数pt)。限定探索170ms(全列挙4653ms)",
+      "at": "2026-11-29T10:00:09.684Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 0,
+      "verdict": "暫定合格(基準最良に対し1.35% ≤ 5%)",
+      "metrics": {
+        "candidates": 1080,
+        "evaluatedByLimited": 100,
+        "baseBest": 90.65,
+        "limitedBestBaseScore": 89.42,
+        "scoreGapPct": 1.35,
+        "top10Recall": 1,
+        "baseTop10MissedBeforeStage1": 6,
+        "baseTop10": [
+          {
+            "team": "0:30,40|1:33,39|5:41,42",
+            "score": 90.6
+          },
+          {
+            "team": "1:33,39|0:30,40|5:41,42",
+            "score": 89.9
+          },
+          {
+            "team": "0:30,42|1:33,39|5:40,41",
+            "score": 89.4
+          },
+          {
+            "team": "0:30,39|1:33,42|5:40,41",
+            "score": 89
+          },
+          {
+            "team": "1:33,39|0:30,42|5:40,41",
+            "score": 88.9
+          },
+          {
+            "team": "5:41,42|0:30,40|1:33,39",
+            "score": 88.8
+          },
+          {
+            "team": "0:40,41|1:39,42|5:30,33",
+            "score": 88.6
+          },
+          {
+            "team": "0:30,42|1:33,41|5:39,40",
+            "score": 88.4
+          },
+          {
+            "team": "0:40,42|1:30,39|5:33,41",
+            "score": 88.2
+          },
+          {
+            "team": "1:39,41|0:30,42|5:33,40",
+            "score": 88.1
+          }
+        ],
+        "limitedTop10": [
+          {
+            "team": "0:30,42|1:33,39|5:40,41",
+            "score": 88.4,
+            "baseScore": 89.4
+          },
+          {
+            "team": "0:40,42|1:30,33|5:39,41",
+            "score": 87.4,
+            "baseScore": 85.3
+          },
+          {
+            "team": "0:30,41|1:33,39|5:40,42",
+            "score": 87.3,
+            "baseScore": 87.3
+          },
+          {
+            "team": "0:30,42|1:39,40|5:33,41",
+            "score": 86.7,
+            "baseScore": 87.4
+          },
+          {
+            "team": "0:30,42|1:40,41|5:33,39",
+            "score": 86.4,
+            "baseScore": 85.6
+          },
+          {
+            "team": "1:33,41|0:30,39|5:40,42",
+            "score": 85.8,
+            "baseScore": 85
+          },
+          {
+            "team": "1:39,40|0:33,42|5:30,41",
+            "score": 85.1,
+            "baseScore": 86.1
+          },
+          {
+            "team": "0:30,40|1:33,42|5:39,41",
+            "score": 84.8,
+            "baseScore": 87
+          },
+          {
+            "team": "1:39,42|0:40,41|5:30,33",
+            "score": 84.7,
+            "baseScore": 87.2
+          },
+          {
+            "team": "5:39,41|0:30,42|1:33,40",
+            "score": 84.7,
+            "baseScore": 86.4
+          }
+        ],
+        "limitedMs": 170,
+        "fullMs": 4653
+      }
+    }
+  ],
+  "parameterLedger": [
+    {
+      "id": "compat.adv",
+      "value": 1.125,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/heishu-aisho-keisu-jissoku (2026/7/11, 22戦)",
+      "surveyed": "2026-11-29",
+      "condition": "中立比・バフなし",
+      "note": "公式値ではない。バフ併用/地域/版差は未確認"
+    },
+    {
+      "id": "compat.dis",
+      "value": 0.875,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/heishu-aisho-keisu-jissoku (2026/7/11, 22戦)",
+      "surveyed": "2026-11-29",
+      "condition": "中立比・バフなし",
+      "note": "同上"
+    },
+    {
+      "id": "compat.onStrat",
+      "value": false,
+      "tier": "未確認",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "計略への兵種相性適用",
+      "note": "未確認のため既定は適用しない"
+    },
+    {
+      "id": "modelA.kAttr",
+      "value": 1.37,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "note.com/nobunaga_shinsen/n/ned2ac663bf01 (2026/4/14 公開部分)",
+      "surveyed": "2026-11-29",
+      "condition": "簡易近似",
+      "note": "近似式。適用範囲未検証"
+    },
+    {
+      "id": "modelA.kTroops",
+      "value": 0.037,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "note.com/nobunaga_shinsen/n/ned2ac663bf01 (2026/4/14 公開部分)",
+      "surveyed": "2026-11-29",
+      "condition": "簡易近似",
+      "note": ""
+    },
+    {
+      "id": "modelA.c",
+      "value": 175,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "note.com/nobunaga_shinsen/n/ned2ac663bf01 (2026/4/14 公開部分)",
+      "surveyed": "2026-11-29",
+      "condition": "簡易近似",
+      "note": "最低保証ではない(v0.2)"
+    },
+    {
+      "id": "modelB.floorN",
+      "value": 18.75,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/damage-01 (2026/7/5-7更新, 約990戦)",
+      "surveyed": "2026-11-29",
+      "condition": "兵1000・通常攻撃",
+      "note": "1点のみ。兵力依存は線形と仮定(AS)"
+    },
+    {
+      "id": "modelB.floorT",
+      "value": 20.5,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/damage-01 (2026/7/5-7更新, 約990戦)",
+      "surveyed": "2026-11-29",
+      "condition": "兵1000・兵刃戦法(倍率前)",
+      "note": "1点のみ。線形と仮定(AS)"
+    },
+    {
+      "id": "modelB.kTroops/kAttr",
+      "value": "0.037/1.37",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "モデルAの係数を構造確認用に流用",
+      "note": "未解明。要フィッティング"
+    },
+    {
+      "id": "modelS1(計略).*",
+      "value": "kInt1.2/kTroops0.03/c0",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "計略専用モデルの置き場",
+      "note": "数値は合成の仮置き。三國志の係数を確定値にしない(v0.2)"
+    },
+    {
+      "id": "rand.amp",
+      "value": 0.045,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/damage-01 (2026/7/5-7更新, 約990戦)",
+      "surveyed": "2026-11-29",
+      "condition": "約±4〜5%",
+      "note": "分布・加算/乗算は未確認。mul/add/none切替可"
+    },
+    {
+      "id": "round.at",
+      "value": "final",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "丸め時点",
+      "note": "切替可"
+    },
+    {
+      "id": "stack",
+      "value": "add",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "同種バフの合成方式",
+      "note": "効果ごとに異なる可能性。add/mul切替可"
+    },
+    {
+      "id": "injury.instantDead",
+      "value": 0.104,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/damage-02 (2026/7/7)",
+      "surveyed": "2026-11-29",
+      "condition": "即時戦死率(負傷89.6%)",
+      "note": "別推定あり。条件依存"
+    },
+    {
+      "id": "injury.woundDecay",
+      "value": 0,
+      "tier": "未確認",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "負傷→戦死の経時変化",
+      "note": "変化の存在のみ報告。既定0"
+    },
+    {
+      "id": "heal.kInt/kTroops",
+      "value": "1.02/0.10",
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/damage-02 (2026/7/7)",
+      "surveyed": "2026-11-29",
+      "condition": "回復=率×(1.02×知略+兵力関数)",
+      "note": "兵力関数は低兵力帯のみ。参照兵力(自/対象)は未確認→発動者の現在兵力と仮定"
+    },
+    {
+      "id": "turn.max",
+      "value": 8,
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "標準模擬戦",
+      "note": ""
+    },
+    {
+      "id": "turn.order",
+      "value": "speed降順・同値はスロット順",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "行動順",
+      "note": "速度同値・割込は未確認"
+    },
+    {
+      "id": "duration",
+      "value": "exp=付与ターン+n-1",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "持続ターンの数え方",
+      "note": "未確認"
+    },
+    {
+      "id": "prebattle.order",
+      "value": "戦法枠(固有→追加1→追加2)×武将順",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "開戦前効果の判定順",
+      "note": "付与時スナップショットで参照(v0.2黒田官兵衛例の構造)"
+    },
+    {
+      "id": "objective.draw",
+      "value": "troops",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "探索スコア上の引分の価値(勝1/敗0/引分=残存兵力比。half=0.5も選択可)",
+      "note": "ゲームの勝敗ルールではなく採点方針。v0.1の「引分の価値」を可変にした"
+    },
+    {
+      "id": "win",
+      "value": "大将兵力0で終了/8T終了で引分",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "勝敗",
+      "note": "例外・同時処理は未確認"
+    }
+  ],
+  "defaultRules": {
+    "maxTurns": 8,
+    "physModel": "B",
+    "stratModel": "S1",
+    "compat": {
+      "adv": 1.125,
+      "dis": 0.875,
+      "onStrat": false
+    },
+    "rand": {
+      "mode": "mul",
+      "amp": 0.045,
+      "abs": 8
+    },
+    "round": {
+      "mode": "floor",
+      "at": "final"
+    },
+    "stack": "add",
+    "injury": {
+      "instantDead": 0.104,
+      "woundDecay": 0
+    },
+    "heal": {
+      "kInt": 1.02,
+      "kTroops": 0.1
+    },
+    "modelA": {
+      "kAttr": 1.37,
+      "kTroops": 0.037,
+      "c": 175
+    },
+    "modelB": {
+      "floorN": 18.75,
+      "floorT": 20.5,
+      "floorRef": 1000,
+      "kTroops": 0.037,
+      "kAttr": 1.37
+    },
+    "modelS1": {
+      "kInt": 1.2,
+      "kTroops": 0.03,
+      "c": 0
+    },
+    "objective": {
+      "draw": "troops"
+    }
+  }
+}

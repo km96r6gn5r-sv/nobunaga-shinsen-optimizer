@@ -1,0 +1,1384 @@
+{
+  "meta": {
+    "engineVersion": "bench-v0.1",
+    "fixtureVersion": "synthetic-v1",
+    "note": "合成データによる性能検証。実ゲームの再現精度の検証結果ではない",
+    "exportedAt": "2026-11-29T10:00:37.993Z"
+  },
+  "device": {
+    "device": "headless-chromium(参考値)",
+    "os": "Linux ",
+    "browser": "Chrome/158.0.8127.36",
+    "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+    "secureContext": true,
+    "hardwareConcurrency": 4,
+    "deviceMemoryGB": 16,
+    "charging": "不明",
+    "lowPowerMode": "不明",
+    "visibility": "visible",
+    "networkState": "online",
+    "screen": "1280x720@1"
+  },
+  "records": [
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "UNIT",
+      "workload": null,
+      "requestedTrials": null,
+      "completedTrials": null,
+      "elapsedMs": null,
+      "throughput": null,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": null,
+      "notes": "主スレッド上で実行",
+      "at": "2026-11-29T10:00:15.865Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 0,
+      "verdict": "16/16合格",
+      "details": [
+        {
+          "name": "固定seedで同一ログ(別seedは別ログ)",
+          "ok": true,
+          "detail": "ログ211件",
+          "ms": 5
+        },
+        {
+          "name": "発動率0%は不発・100%は毎ターン発動",
+          "ok": true,
+          "detail": "rate1の発動計240",
+          "ms": 7
+        },
+        {
+          "name": "準備終了が戦闘終了後なら不発",
+          "ok": true,
+          "detail": "準備開始1・発動0",
+          "ms": 0
+        },
+        {
+          "name": "準備→次ターン発動/行動不能で準備中断",
+          "ok": true,
+          "detail": "行動不能ログ9件・敵の行動0",
+          "ms": 1
+        },
+        {
+          "name": "兵力0は行動しない/保存則/回復は負傷兵以下",
+          "ok": true,
+          "detail": "400戦で違反0",
+          "ms": 25
+        },
+        {
+          "name": "回復は負傷兵0なら0",
+          "ok": true,
+          "detail": "初回回復量0",
+          "ms": 0
+        },
+        {
+          "name": "付与時スナップショットと開戦前の順序",
+          "ok": true,
+          "detail": "先=40 後=90",
+          "ms": 0
+        },
+        {
+          "name": "持続ターン(付与ターン+n-1まで有効)",
+          "ok": true,
+          "detail": "t1,t2有効/t3失効",
+          "ms": 1
+        },
+        {
+          "name": "休養型回復は付与時の値を保持",
+          "ok": true,
+          "detail": "snapshot=285",
+          "ms": 0
+        },
+        {
+          "name": "兵種相性 1.125/0.875(乱数・丸めなし)",
+          "ok": true,
+          "detail": "中立292.4 有利329.0 不利255.9",
+          "ms": 0
+        },
+        {
+          "name": "モデルA/Bの式(手計算一致)",
+          "ok": true,
+          "detail": "A=266.80 B=110.55",
+          "ms": 0
+        },
+        {
+          "name": "集計モードと詳細ログモードの結果一致",
+          "ok": true,
+          "detail": "60戦一致",
+          "ms": 22
+        },
+        {
+          "name": "Worker数(試行分割)に依らず集計一致",
+          "ok": true,
+          "detail": "勝/敗/分=669/0/331 checksum=3281747132",
+          "ms": 164
+        },
+        {
+          "name": "未実装効果は「非対応」として集計に出る",
+          "ok": true,
+          "detail": "非対応発動80回",
+          "ms": 0
+        },
+        {
+          "name": "非合法編成は候補に混入しない",
+          "ok": true,
+          "detail": "7+1ケース拒否・生成800件すべて合法",
+          "ms": 36
+        },
+        {
+          "name": "探索パイプラインが完走し件数が仕様通り",
+          "ok": true,
+          "detail": "battles=360",
+          "ms": 34
+        }
+      ]
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P01",
+      "workload": "light",
+      "requestedTrials": 100,
+      "completedTrials": 100,
+      "elapsedMs": 11.4,
+      "throughput": 8772,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "2119542785",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動11ms除外",
+      "at": "2026-11-29T10:00:15.953Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 1,
+      "maxElapsedMs": 18.6,
+      "runsMs": [
+        18.6,
+        8.9,
+        11.4
+      ],
+      "checksumStable": true,
+      "eventsPerTrial": 47.2,
+      "winsABD": "1/3/96",
+      "verdict": "参考(目標なし)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P01",
+      "workload": "light",
+      "requestedTrials": 1000,
+      "completedTrials": 1000,
+      "elapsedMs": 36.4,
+      "throughput": 27473,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "776053640",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動11ms除外",
+      "at": "2026-11-29T10:00:16.076Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 1,
+      "maxElapsedMs": 43.8,
+      "runsMs": [
+        43.8,
+        36.3,
+        36.4
+      ],
+      "checksumStable": true,
+      "eventsPerTrial": 47,
+      "winsABD": "8/26/966",
+      "verdict": "合格(目標2000ms以内)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P01",
+      "workload": "light",
+      "requestedTrials": 10000,
+      "completedTrials": 10000,
+      "elapsedMs": 438.8,
+      "throughput": 22789,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "2419024861",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動11ms除外",
+      "at": "2026-11-29T10:00:17.425Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 1,
+      "maxElapsedMs": 496,
+      "runsMs": [
+        438.8,
+        496,
+        411.3
+      ],
+      "checksumStable": true,
+      "eventsPerTrial": 47.1,
+      "winsABD": "58/172/9770",
+      "verdict": "合格(目標15000ms以内)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P01",
+      "workload": "medium",
+      "requestedTrials": 100,
+      "completedTrials": 100,
+      "elapsedMs": 5.4,
+      "throughput": 18519,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "2160898852",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動11ms除外",
+      "at": "2026-11-29T10:00:17.458Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 1,
+      "maxElapsedMs": 6.3,
+      "runsMs": [
+        6.3,
+        5.4,
+        4.5
+      ],
+      "checksumStable": true,
+      "eventsPerTrial": 63.1,
+      "winsABD": "17/0/83",
+      "verdict": "参考(目標なし)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P01",
+      "workload": "medium",
+      "requestedTrials": 1000,
+      "completedTrials": 1000,
+      "elapsedMs": 45.2,
+      "throughput": 22124,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "2142859613",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動11ms除外",
+      "at": "2026-11-29T10:00:17.590Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 1,
+      "maxElapsedMs": 45.8,
+      "runsMs": [
+        45.8,
+        45.2,
+        38.1
+      ],
+      "checksumStable": true,
+      "eventsPerTrial": 63.2,
+      "winsABD": "169/0/831",
+      "verdict": "合格(目標2000ms以内)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P01",
+      "workload": "medium",
+      "requestedTrials": 10000,
+      "completedTrials": 10000,
+      "elapsedMs": 395,
+      "throughput": 25316,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "1811755141",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動11ms除外",
+      "at": "2026-11-29T10:00:18.778Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 1,
+      "maxElapsedMs": 401,
+      "runsMs": [
+        401,
+        389.8,
+        395
+      ],
+      "checksumStable": true,
+      "eventsPerTrial": 63.2,
+      "winsABD": "1726/6/8268",
+      "verdict": "合格(目標15000ms以内)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P01",
+      "workload": "heavy",
+      "requestedTrials": 100,
+      "completedTrials": 100,
+      "elapsedMs": 3.7,
+      "throughput": 27027,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "2021974901",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動11ms除外",
+      "at": "2026-11-29T10:00:18.802Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 1,
+      "maxElapsedMs": 3.8,
+      "runsMs": [
+        3.6,
+        3.7,
+        3.8
+      ],
+      "checksumStable": true,
+      "eventsPerTrial": 58.7,
+      "winsABD": "12/15/73",
+      "verdict": "参考(目標なし)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P01",
+      "workload": "heavy",
+      "requestedTrials": 1000,
+      "completedTrials": 1000,
+      "elapsedMs": 35,
+      "throughput": 28571,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "2944275508",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動11ms除外",
+      "at": "2026-11-29T10:00:18.910Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 1,
+      "maxElapsedMs": 35.4,
+      "runsMs": [
+        35.4,
+        35,
+        34.7
+      ],
+      "checksumStable": true,
+      "eventsPerTrial": 58,
+      "winsABD": "90/117/793",
+      "verdict": "合格(目標2000ms以内)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P01",
+      "workload": "heavy",
+      "requestedTrials": 10000,
+      "completedTrials": 10000,
+      "elapsedMs": 378.7,
+      "throughput": 26406,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "1582493050",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動11ms除外",
+      "at": "2026-11-29T10:00:20.063Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 1,
+      "maxElapsedMs": 406.2,
+      "runsMs": [
+        366.3,
+        406.2,
+        378.7
+      ],
+      "checksumStable": true,
+      "eventsPerTrial": 58.4,
+      "winsABD": "997/1114/7889",
+      "verdict": "合格(目標15000ms以内)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P02",
+      "workload": "light",
+      "requestedTrials": 8640,
+      "completedTrials": 8640,
+      "elapsedMs": 360,
+      "throughput": 24007,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "1939344859:14:45,48|0:33,59|27:54,55",
+      "notes": "1回ウォームアップ除外。生成/採点/試行の時間を分離。「検索済み候補内の上位」であり最強の保証ではない",
+      "at": "2026-11-29T10:00:21.731Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 72,
+      "maxElapsedMs": 508,
+      "runsMs": [
+        508,
+        360,
+        337
+      ],
+      "mode": "normal",
+      "stages": [
+        {
+          "name": "候補生成",
+          "medianMs": 35,
+          "n": 1500,
+          "battles": 0
+        },
+        {
+          "name": "簡易採点・枠選抜",
+          "medianMs": 1,
+          "n": 100,
+          "battles": 0
+        },
+        {
+          "name": "段階1(少数試行)",
+          "medianMs": 183,
+          "n": 100,
+          "battles": 4800
+        },
+        {
+          "name": "段階2(精査)",
+          "medianMs": 143,
+          "n": 10,
+          "battles": 3840
+        }
+      ],
+      "counts": {
+        "generated": 1500,
+        "stage1": 100,
+        "stage2": 10,
+        "battles": 8640
+      },
+      "top3": [
+        {
+          "team": "14:45,48|0:33,59|27:54,55",
+          "score": 94.6,
+          "ci95": 2.3,
+          "worstEnemy": 91
+        },
+        {
+          "team": "27:47,48|13:44,50|24:35,54",
+          "score": 90,
+          "ci95": 3,
+          "worstEnemy": 81
+        },
+        {
+          "team": "0:37,48|1:45,53|17:35,55",
+          "score": 88.7,
+          "ci95": 3.2,
+          "worstEnemy": 80.6
+        }
+      ],
+      "verdict": "目標付近(15秒以内)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P02",
+      "workload": "medium",
+      "requestedTrials": 8640,
+      "completedTrials": 8640,
+      "elapsedMs": 390,
+      "throughput": 22177,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "3209898560:0:40,43|1:39,42|29:48,52",
+      "notes": "1回ウォームアップ除外。生成/採点/試行の時間を分離。「検索済み候補内の上位」であり最強の保証ではない",
+      "at": "2026-11-29T10:00:23.291Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 72,
+      "maxElapsedMs": 404,
+      "runsMs": [
+        390,
+        404,
+        378
+      ],
+      "mode": "normal",
+      "stages": [
+        {
+          "name": "候補生成",
+          "medianMs": 44,
+          "n": 1500,
+          "battles": 0
+        },
+        {
+          "name": "簡易採点・枠選抜",
+          "medianMs": 1,
+          "n": 100,
+          "battles": 0
+        },
+        {
+          "name": "段階1(少数試行)",
+          "medianMs": 208,
+          "n": 100,
+          "battles": 4800
+        },
+        {
+          "name": "段階2(精査)",
+          "medianMs": 135,
+          "n": 10,
+          "battles": 3840
+        }
+      ],
+      "counts": {
+        "generated": 1500,
+        "stage1": 100,
+        "stage2": 10,
+        "battles": 8640
+      },
+      "top3": [
+        {
+          "team": "0:40,43|1:39,42|29:48,52",
+          "score": 97.2,
+          "ci95": 1.7,
+          "worstEnemy": 92.3
+        },
+        {
+          "team": "28:33,44|1:48,55|24:36,39",
+          "score": 96.6,
+          "ci95": 1.8,
+          "worstEnemy": 91.6
+        },
+        {
+          "team": "24:33,48|5:39,42|16:30,50",
+          "score": 95.2,
+          "ci95": 2.1,
+          "worstEnemy": 88.5
+        }
+      ],
+      "verdict": "目標付近(15秒以内)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P02",
+      "workload": "heavy",
+      "requestedTrials": 8640,
+      "completedTrials": 8640,
+      "elapsedMs": 372,
+      "throughput": 23201,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "2975125814:17:43,54|0:32,42|16:35,51",
+      "notes": "1回ウォームアップ除外。生成/採点/試行の時間を分離。「検索済み候補内の上位」であり最強の保証ではない",
+      "at": "2026-11-29T10:00:24.733Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 72,
+      "maxElapsedMs": 383,
+      "runsMs": [
+        383,
+        372,
+        339
+      ],
+      "mode": "normal",
+      "stages": [
+        {
+          "name": "候補生成",
+          "medianMs": 20,
+          "n": 1500,
+          "battles": 0
+        },
+        {
+          "name": "簡易採点・枠選抜",
+          "medianMs": 2,
+          "n": 100,
+          "battles": 0
+        },
+        {
+          "name": "段階1(少数試行)",
+          "medianMs": 195,
+          "n": 100,
+          "battles": 4800
+        },
+        {
+          "name": "段階2(精査)",
+          "medianMs": 140,
+          "n": 10,
+          "battles": 3840
+        }
+      ],
+      "counts": {
+        "generated": 1500,
+        "stage1": 100,
+        "stage2": 10,
+        "battles": 8640
+      },
+      "top3": [
+        {
+          "team": "17:43,54|0:32,42|16:35,51",
+          "score": 98.8,
+          "ci95": 1.1,
+          "worstEnemy": 96.8
+        },
+        {
+          "team": "3:32,35|0:57,59|25:42,55",
+          "score": 98.3,
+          "ci95": 1.3,
+          "worstEnemy": 94.9
+        },
+        {
+          "team": "0:45,57|16:35,49|29:32,36",
+          "score": 98.3,
+          "ci95": 1.3,
+          "worstEnemy": 95.2
+        }
+      ],
+      "verdict": "目標付近(15秒以内)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P04",
+      "workload": "light",
+      "requestedTrials": 1000,
+      "completedTrials": 1000,
+      "elapsedMs": null,
+      "throughput": null,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "776053640",
+      "notes": "集計一致=true 1試合ログ一致=true / W1:776053640 W1:776053640 W2:776053640 W4:776053640",
+      "at": "2026-11-29T10:00:24.979Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 0,
+      "verdict": "合格(Worker1/2/4・再実行で集計一致、1試合ログ一致)",
+      "details": [
+        {
+          "W": 1,
+          "run": 0,
+          "cs": 776053640,
+          "w": "8/26/966",
+          "ev": 47018
+        },
+        {
+          "W": 1,
+          "run": 1,
+          "cs": 776053640,
+          "w": "8/26/966",
+          "ev": 47018
+        },
+        {
+          "W": 2,
+          "run": 0,
+          "cs": 776053640,
+          "w": "8/26/966",
+          "ev": 47018
+        },
+        {
+          "W": 4,
+          "run": 0,
+          "cs": 776053640,
+          "w": "8/26/966",
+          "ev": 47018
+        }
+      ]
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P05",
+      "workload": "medium",
+      "requestedTrials": 207360,
+      "completedTrials": 207360,
+      "elapsedMs": 8957,
+      "throughput": null,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": null,
+      "notes": "全列挙1080候補(同一兵種の武将4/追加戦法6、副将順・戦法順を正規化済)・基準は各候補×敵3×64試合(共通seed)。スコア=勝1・敗0・引分=残存兵力比の百分率。基準自体にも標本誤差あり(±数pt)。限定探索311ms(全列挙8957ms)",
+      "at": "2026-11-29T10:00:34.259Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 0,
+      "verdict": "暫定合格(基準最良に対し1.35% ≤ 5%)",
+      "metrics": {
+        "candidates": 1080,
+        "evaluatedByLimited": 100,
+        "baseBest": 90.65,
+        "limitedBestBaseScore": 89.42,
+        "scoreGapPct": 1.35,
+        "top10Recall": 1,
+        "baseTop10MissedBeforeStage1": 6,
+        "baseTop10": [
+          {
+            "team": "0:30,40|1:33,39|5:41,42",
+            "score": 90.6
+          },
+          {
+            "team": "1:33,39|0:30,40|5:41,42",
+            "score": 89.9
+          },
+          {
+            "team": "0:30,42|1:33,39|5:40,41",
+            "score": 89.4
+          },
+          {
+            "team": "0:30,39|1:33,42|5:40,41",
+            "score": 89
+          },
+          {
+            "team": "1:33,39|0:30,42|5:40,41",
+            "score": 88.9
+          },
+          {
+            "team": "5:41,42|0:30,40|1:33,39",
+            "score": 88.8
+          },
+          {
+            "team": "0:40,41|1:39,42|5:30,33",
+            "score": 88.6
+          },
+          {
+            "team": "0:30,42|1:33,41|5:39,40",
+            "score": 88.4
+          },
+          {
+            "team": "0:40,42|1:30,39|5:33,41",
+            "score": 88.2
+          },
+          {
+            "team": "1:39,41|0:30,42|5:33,40",
+            "score": 88.1
+          }
+        ],
+        "limitedTop10": [
+          {
+            "team": "0:30,42|1:33,39|5:40,41",
+            "score": 88.4,
+            "baseScore": 89.4
+          },
+          {
+            "team": "0:40,42|1:30,33|5:39,41",
+            "score": 87.4,
+            "baseScore": 85.3
+          },
+          {
+            "team": "0:30,41|1:33,39|5:40,42",
+            "score": 87.3,
+            "baseScore": 87.3
+          },
+          {
+            "team": "0:30,42|1:39,40|5:33,41",
+            "score": 86.7,
+            "baseScore": 87.4
+          },
+          {
+            "team": "0:30,42|1:40,41|5:33,39",
+            "score": 86.4,
+            "baseScore": 85.6
+          },
+          {
+            "team": "1:33,41|0:30,39|5:40,42",
+            "score": 85.8,
+            "baseScore": 85
+          },
+          {
+            "team": "1:39,40|0:33,42|5:30,41",
+            "score": 85.1,
+            "baseScore": 86.1
+          },
+          {
+            "team": "0:30,40|1:33,42|5:39,41",
+            "score": 84.8,
+            "baseScore": 87
+          },
+          {
+            "team": "1:39,42|0:40,41|5:30,33",
+            "score": 84.7,
+            "baseScore": 87.2
+          },
+          {
+            "team": "5:39,41|0:30,42|1:33,40",
+            "score": 84.7,
+            "baseScore": 86.4
+          }
+        ],
+        "limitedMs": 311,
+        "fullMs": 8957
+      }
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P03",
+      "workload": "medium",
+      "requestedTrials": 3,
+      "completedTrials": 3,
+      "elapsedMs": null,
+      "throughput": null,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "0:40,43|1:39,42|29:48,52@97.15",
+      "notes": "連続3回(通常モード探索)",
+      "at": "2026-11-29T10:00:35.400Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 41,
+      "verdict": "連続3回完走・結果一致"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P03",
+      "workload": "heavy",
+      "requestedTrials": 5000000,
+      "completedTrials": 52576,
+      "elapsedMs": 2008,
+      "throughput": null,
+      "cancelLatencyMs": 8,
+      "reload": false,
+      "checksum": null,
+      "notes": "2秒後に自動中断。スクロール反応・熱・電池は手動観察して記録すること",
+      "at": "2026-11-29T10:00:37.412Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 0,
+      "verdict": "中断成功(8ms ≤ 500ms目標)"
+    },
+    {
+      "engineVersion": "bench-v0.1",
+      "fixtureVersion": "synthetic-v1",
+      "device": "headless-chromium(参考値)",
+      "os": "Linux ",
+      "browser": "Chrome/158.0.8127.36",
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.36 Safari/537.36",
+      "secureContext": true,
+      "hardwareConcurrency": 4,
+      "deviceMemoryGB": 16,
+      "charging": "不明",
+      "lowPowerMode": "不明",
+      "visibility": "visible",
+      "networkState": "online",
+      "screen": "1280x720@1",
+      "workers": 1,
+      "seed": 42,
+      "case": "P06",
+      "workload": "medium",
+      "requestedTrials": 1000,
+      "completedTrials": 1000,
+      "elapsedMs": null,
+      "throughput": null,
+      "cancelLatencyMs": null,
+      "reload": false,
+      "checksum": "2142859613",
+      "notes": "新規resource=0 fetch遮断=true CSP違反(意図した試行分を含む)=1 計算前の試行で0件 / 起動時オフライン=false。実機では機内モードでも再実行して確認すること",
+      "at": "2026-11-29T10:00:37.986Z",
+      "heapMB": 9.5,
+      "uiLagMaxMs": 62,
+      "verdict": "合格(計算中の通信0、fetchはCSPで遮断、JSON書出し可)",
+      "addedResources": []
+    }
+  ],
+  "parameterLedger": [
+    {
+      "id": "compat.adv",
+      "value": 1.125,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/heishu-aisho-keisu-jissoku (2026/7/11, 22戦)",
+      "surveyed": "2026-11-29",
+      "condition": "中立比・バフなし",
+      "note": "公式値ではない。バフ併用/地域/版差は未確認"
+    },
+    {
+      "id": "compat.dis",
+      "value": 0.875,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/heishu-aisho-keisu-jissoku (2026/7/11, 22戦)",
+      "surveyed": "2026-11-29",
+      "condition": "中立比・バフなし",
+      "note": "同上"
+    },
+    {
+      "id": "compat.onStrat",
+      "value": false,
+      "tier": "未確認",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "計略への兵種相性適用",
+      "note": "未確認のため既定は適用しない"
+    },
+    {
+      "id": "modelA.kAttr",
+      "value": 1.37,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "note.com/nobunaga_shinsen/n/ned2ac663bf01 (2026/4/14 公開部分)",
+      "surveyed": "2026-11-29",
+      "condition": "簡易近似",
+      "note": "近似式。適用範囲未検証"
+    },
+    {
+      "id": "modelA.kTroops",
+      "value": 0.037,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "note.com/nobunaga_shinsen/n/ned2ac663bf01 (2026/4/14 公開部分)",
+      "surveyed": "2026-11-29",
+      "condition": "簡易近似",
+      "note": ""
+    },
+    {
+      "id": "modelA.c",
+      "value": 175,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "note.com/nobunaga_shinsen/n/ned2ac663bf01 (2026/4/14 公開部分)",
+      "surveyed": "2026-11-29",
+      "condition": "簡易近似",
+      "note": "最低保証ではない(v0.2)"
+    },
+    {
+      "id": "modelB.floorN",
+      "value": 18.75,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/damage-01 (2026/7/5-7更新, 約990戦)",
+      "surveyed": "2026-11-29",
+      "condition": "兵1000・通常攻撃",
+      "note": "1点のみ。兵力依存は線形と仮定(AS)"
+    },
+    {
+      "id": "modelB.floorT",
+      "value": 20.5,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/damage-01 (2026/7/5-7更新, 約990戦)",
+      "surveyed": "2026-11-29",
+      "condition": "兵1000・兵刃戦法(倍率前)",
+      "note": "1点のみ。線形と仮定(AS)"
+    },
+    {
+      "id": "modelB.kTroops/kAttr",
+      "value": "0.037/1.37",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "モデルAの係数を構造確認用に流用",
+      "note": "未解明。要フィッティング"
+    },
+    {
+      "id": "modelS1(計略).*",
+      "value": "kInt1.2/kTroops0.03/c0",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "計略専用モデルの置き場",
+      "note": "数値は合成の仮置き。三國志の係数を確定値にしない(v0.2)"
+    },
+    {
+      "id": "rand.amp",
+      "value": 0.045,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/damage-01 (2026/7/5-7更新, 約990戦)",
+      "surveyed": "2026-11-29",
+      "condition": "約±4〜5%",
+      "note": "分布・加算/乗算は未確認。mul/add/none切替可"
+    },
+    {
+      "id": "round.at",
+      "value": "final",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "丸め時点",
+      "note": "切替可"
+    },
+    {
+      "id": "stack",
+      "value": "add",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "同種バフの合成方式",
+      "note": "効果ごとに異なる可能性。add/mul切替可"
+    },
+    {
+      "id": "injury.instantDead",
+      "value": 0.104,
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/damage-02 (2026/7/7)",
+      "surveyed": "2026-11-29",
+      "condition": "即時戦死率(負傷89.6%)",
+      "note": "別推定あり。条件依存"
+    },
+    {
+      "id": "injury.woundDecay",
+      "value": 0,
+      "tier": "未確認",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "負傷→戦死の経時変化",
+      "note": "変化の存在のみ報告。既定0"
+    },
+    {
+      "id": "heal.kInt/kTroops",
+      "value": "1.02/0.10",
+      "tier": "第三者実測",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "sanguo-zhi.com/entry/damage-02 (2026/7/7)",
+      "surveyed": "2026-11-29",
+      "condition": "回復=率×(1.02×知略+兵力関数)",
+      "note": "兵力関数は低兵力帯のみ。参照兵力(自/対象)は未確認→発動者の現在兵力と仮定"
+    },
+    {
+      "id": "turn.max",
+      "value": 8,
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "標準模擬戦",
+      "note": ""
+    },
+    {
+      "id": "turn.order",
+      "value": "speed降順・同値はスロット順",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "行動順",
+      "note": "速度同値・割込は未確認"
+    },
+    {
+      "id": "duration",
+      "value": "exp=付与ターン+n-1",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "持続ターンの数え方",
+      "note": "未確認"
+    },
+    {
+      "id": "prebattle.order",
+      "value": "戦法枠(固有→追加1→追加2)×武将順",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "開戦前効果の判定順",
+      "note": "付与時スナップショットで参照(v0.2黒田官兵衛例の構造)"
+    },
+    {
+      "id": "objective.draw",
+      "value": "troops",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "探索スコア上の引分の価値(勝1/敗0/引分=残存兵力比。half=0.5も選択可)",
+      "note": "ゲームの勝敗ルールではなく採点方針。v0.1の「引分の価値」を可変にした"
+    },
+    {
+      "id": "win",
+      "value": "大将兵力0で終了/8T終了で引分",
+      "tier": "設計上の仮定",
+      "region": "日本(記事の対象版・地域は未確認)",
+      "version": "未確認",
+      "source": "-",
+      "surveyed": "2026-11-29",
+      "condition": "勝敗",
+      "note": "例外・同時処理は未確認"
+    }
+  ],
+  "defaultRules": {
+    "maxTurns": 8,
+    "physModel": "B",
+    "stratModel": "S1",
+    "compat": {
+      "adv": 1.125,
+      "dis": 0.875,
+      "onStrat": false
+    },
+    "rand": {
+      "mode": "mul",
+      "amp": 0.045,
+      "abs": 8
+    },
+    "round": {
+      "mode": "floor",
+      "at": "final"
+    },
+    "stack": "add",
+    "injury": {
+      "instantDead": 0.104,
+      "woundDecay": 0
+    },
+    "heal": {
+      "kInt": 1.02,
+      "kTroops": 0.1
+    },
+    "modelA": {
+      "kAttr": 1.37,
+      "kTroops": 0.037,
+      "c": 175
+    },
+    "modelB": {
+      "floorN": 18.75,
+      "floorT": 20.5,
+      "floorRef": 1000,
+      "kTroops": 0.037,
+      "kAttr": 1.37
+    },
+    "modelS1": {
+      "kInt": 1.2,
+      "kTroops": 0.03,
+      "c": 0
+    },
+    "objective": {
+      "draw": "troops"
+    }
+  }
+}
