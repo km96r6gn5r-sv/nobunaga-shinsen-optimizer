@@ -27,6 +27,8 @@ function validateReport(r) {
     if (e.kind === 'strat') for (const k of ['int', 'dstInt']) if (!isNum(e[k])) err(`${w}: 計略は ${k} が必要`);
     if (![0, 1, 2, 3].includes(e.atkType) || ![0, 1, 2, 3].includes(e.dstType)) err(`${w}: atkType/dstType は兵種番号0〜3`);
     if (typeof e.clean !== 'boolean') err(`${w}: clean(バフ・デバフ・状態・不明要素なし)を true/false で明示`);
+    if ((e.kind === 'phys' || e.kind === 'strat') && !(isNum(e.coef) && e.coef > 0)) err(`${w}: 戦法ダメージ(${e.kind})には coef(ダメージ率の倍率)が必要です(欠落を1とみなしません)`);
+    if (!r.synthetic && e.statsEffective !== true) err(`${w}: statsEffective=true(能力値は戦闘時の実効値)の明示が必要です`);
     if (e.tactic != null) { // 戦法の記録(任意): レベル1〜10・画面表示の発動率・効果数値。第3工程で追加(省略可、既存の戦報はそのまま有効)
       const t = e.tactic;
       if (typeof t !== 'object' || !t.name) err(`${w}: tactic には name が必要`);
@@ -83,45 +85,54 @@ function screenReports(reports) {
   });
   return out;
 }
-const groupOf = (r) => r.groupKey || ((r.sides || []).length ? JSON.stringify(r.sides.map(s => (s.units || []).map(u => u.name).sort())) : String(r.id));
-// 学習用/検証用の分割: 同じ編成(groupKey)の近似重複を別群に分けない
+const groupOf = (r) => r.groupKey || ((r.sides || []).length ? JSON.stringify(r.sides.map(s => (s.units || []).map(u => u.name).sort())) : null); // 編成群が不明なら null(idを編成群の代わりにしない)
+// 学習用/検証用の分割: 同じ編成(groupKey)の近似重複を別群に分けない(編成群が不明な戦報はidで振り分けるが、編成群の数には数えない)
 function splitReports(reports, validationRatio, seed) {
   const tr = [], va = [];
-  for (const r of reports) (E.hash32(seed || 1, [...groupOf(r)].reduce((h, c) => E.hash32(h, c.charCodeAt(0)), 7)) / 4294967296 < (validationRatio == null ? 0.3 : validationRatio) ? va : tr).push(r);
+  for (const r of reports) (E.hash32(seed || 1, [...(groupOf(r) || 'id:' + r.id)].reduce((h, c) => E.hash32(h, c.charCodeAt(0)), 7)) / 4294967296 < (validationRatio == null ? 0.3 : validationRatio) ? va : tr).push(r);
   return { train: tr, validation: va };
 }
+// 戦報の集合に対するモデルの統計。モデルの対象で有効なイベント(cleanで必須項目が揃う)を持つ戦報・確認済みの編成群だけを数える
 function statsFor(reports, m) {
-  const rules = E.makeRules(m.rules), a = agg(); let notClean = 0;
+  const rules = E.makeRules(m.rules), a = agg(), reps = new Set(), groups = new Set(); let notClean = 0, missingCoef = 0;
   for (const r of reports) for (const e of r.events || []) {
     if (!m.kinds.includes(e.kind)) continue;
     if (!e.clean) { notClean++; continue; }
-    const p = E.predictDamage({ atk: e.atk, def: e.def, int: e.int, dstInt: e.dstInt, troops: e.troops, srcType: e.atkType, dstType: e.dstType, kind: KINDS[e.kind], coef: e.coef == null ? 1 : e.coef }, rules);
-    add(a, p, e.value, e.kind + '|' + band(e.troops));
+    if (e.kind !== 'normal' && !(isNum(e.coef) && e.coef > 0)) { missingCoef++; continue; }
+    const p = E.predictDamage({ atk: e.atk, def: e.def, int: e.int, dstInt: e.dstInt, troops: e.troops, srcType: e.atkType, dstType: e.dstType, kind: KINDS[e.kind], coef: e.kind === 'normal' ? 1 : e.coef }, rules);
+    add(a, p, e.value, e.kind + '|' + band(e.troops)); reps.add(r); const g = groupOf(r); if (g) groups.add(g);
   }
-  return Object.assign({ notClean, byGroup: Object.fromEntries(Object.entries(a.by).map(([k, v]) => [k, fin(v)])) }, fin(a));
+  return Object.assign({ notClean, missingCoef, reportCount: reps.size, groupCount: groups.size, byGroup: Object.fromEntries(Object.entries(a.by).map(([k, v]) => [k, fin(v)])) }, fin(a));
 }
-/* 比較。式の検証(昇格判定)は 実戦報のみ・重複除外・検証群のみ で行い、合成戦報は selfTest(動作確認)として別に出す。
- * gate: 検証群で n>=30 かつ 独立した戦報>=5 かつ 編成群>=3 かつ 加重絶対誤差<=10% → 昇格を「提案」(確定は監督承認) */
-function compareEvents(reports, opts) {
-  opts = Object.assign({ gate: GATE, seed: 1 }, opts); const G_ = Object.assign({}, GATE, opts.gate);
-  const sc = screenReports(reports), real = sc.accepted, sp = splitReports(real, G_.validationRatio, opts.seed);
-  const synth = []; { const seenS = new Set(); for (const r of reports) if (isSyntheticOrigin(r) && (r.events || []).length) { const k = (r.id || '') + fingerprint(r); if (!seenS.has(k)) { seenS.add(k); synth.push(r); } } }
-  const out = { reports: reports.length, accepted: real.length, rejected: { synthetic: sc.synthetic.length, invalid: sc.invalid.length, duplicate: sc.duplicate.length }, rejectedDetail: { invalid: sc.invalid, duplicate: sc.duplicate },
-    independent: { reports: real.length, groups: new Set(real.map(groupOf)).size, validationReports: sp.validation.length, trainReports: sp.train.length }, models: {}, selfTest: {}, gate: G_ };
-  out.realReports = real.length; out.excluded = { notClean: 0 };
+const stratumOf = (r) => `${r.source.region}|${r.source.gameVersion}|${r.source.season}`;
+function evalStratum(real, synth, G_, opts) {
+  const sp = splitReports(real, G_.validationRatio, opts.seed), out = { independent: { reports: real.length, groups: new Set(real.map(groupOf).filter(Boolean)).size, validationReports: sp.validation.length, trainReports: sp.train.length }, models: {}, selfTest: {}, notClean: 0, missingCoef: 0 };
   for (const m of MODELS) {
-    const val = statsFor(sp.validation, m), all = statsFor(real, m), st = statsFor(synth, m);
-    if (m.id === 'A') out.excluded.notClean = all.notClean;
-    const vGroups = new Set(sp.validation.map(groupOf)).size;
-    let status;
+    const val = statsFor(sp.validation, m), all = statsFor(real, m), st = statsFor(synth, m); let status;
+    if (m.id === 'A') { out.notClean = all.notClean; out.missingCoef = all.missingCoef; }
     if (!real.length) status = synth.length ? '実戦報なし(合成戦報は動作確認のみ。検証済みへの昇格は不可)' : '戦報なし';
-    else if (!val.n) status = `検証群が空(独立した戦報${real.length}件・編成群${out.independent.groups}。検証群には全体の約${G_.validationRatio * 100}%が回ります)`;
-    else if (val.n < G_.minN || sp.validation.length < G_.minReports || vGroups < G_.minGroups) status = `標本不足(検証群: ${val.n}件/${sp.validation.length}戦報/${vGroups}編成群。必要: ${G_.minN}件・${G_.minReports}戦報・${G_.minGroups}編成群)`;
+    else if (!val.n) status = `検証群にこの式の対象となる有効イベントがありません(独立した戦報${real.length}件・編成群${out.independent.groups})`;
+    else if (val.n < G_.minN || val.reportCount < G_.minReports || val.groupCount < G_.minGroups) status = `標本不足(検証群の有効イベント: ${val.n}件/${val.reportCount}戦報/${val.groupCount}編成群。必要: ${G_.minN}件・${G_.minReports}戦報・${G_.minGroups}編成群)`;
     else status = val.wAbsErr <= G_.wAbsErr ? `ゲート通過(検証群の加重絶対誤差${(val.wAbsErr * 100).toFixed(1)}% ≤ ${G_.wAbsErr * 100}%)→検証済み昇格を提案(監督承認が必要)` : `ゲート未達(検証群${(val.wAbsErr * 100).toFixed(1)}% > ${G_.wAbsErr * 100}%)`;
-    out.models[m.id] = Object.assign({ label: m.label, ledger: m.ledger, nReal: val.n, nSynthetic: 0, status, overall: all, nValidation: val.n, validationReports: sp.validation.length, validationGroups: vGroups }, val);
-    out.models[m.id].proposeVerified = !!val.n && val.n >= G_.minN && sp.validation.length >= G_.minReports && vGroups >= G_.minGroups && val.wAbsErr != null && val.wAbsErr <= G_.wAbsErr;
+    out.models[m.id] = Object.assign({ label: m.label, ledger: m.ledger, nReal: val.n, nSynthetic: 0, status, overall: all, nValidation: val.n, validationReports: val.reportCount, validationGroups: val.groupCount }, val);
+    out.models[m.id].proposeVerified = !!val.n && val.n >= G_.minN && val.reportCount >= G_.minReports && val.groupCount >= G_.minGroups && val.wAbsErr != null && val.wAbsErr <= G_.wAbsErr;
     out.selfTest[m.id] = { label: m.label, n: st.n, wAbsErr: st.wAbsErr, bias: st.bias, mape: st.mape, note: '合成戦報の自己整合(動作確認)。昇格判定には使われません' };
   }
+  return out;
+}
+/* 比較。式の検証(昇格判定)は 実戦報のみ・重複除外・検証群のみ・地域/版/シーズンの層ごと で行い、合成戦報は selfTest(動作確認)として別に出す。
+ * gate: 検証群で 有効イベント30件以上・有効戦報5件以上・確認済み編成群3以上・加重絶対誤差10%以下 → 昇格を「提案」(確定は監督承認)。層が混在するときは合算で判定しない */
+function compareEvents(reports, opts) {
+  opts = Object.assign({ gate: GATE, seed: 1 }, opts); const G_ = Object.assign({}, GATE, opts.gate);
+  const sc = screenReports(reports), real = sc.accepted;
+  const synth = []; { const seenS = new Set(); for (const r of reports) if (isSyntheticOrigin(r) && (r.events || []).length) { const k = (r.id || '') + fingerprint(r); if (!seenS.has(k)) { seenS.add(k); synth.push(r); } } }
+  const by = {}; for (const r of real) (by[stratumOf(r)] = by[stratumOf(r)] || []).push(r);
+  const keys = Object.keys(by), strata = {}; for (const k of keys) strata[k] = evalStratum(by[k], [], G_, opts);
+  const one = keys.length === 1 ? strata[keys[0]] : null, base = one || evalStratum(real, synth, G_, opts);
+  if (one) { const st = evalStratum(real, synth, G_, opts); base.selfTest = st.selfTest; }
+  const out = { reports: reports.length, accepted: real.length, rejected: { synthetic: sc.synthetic.length, invalid: sc.invalid.length, duplicate: sc.duplicate.length }, rejectedDetail: { invalid: sc.invalid, duplicate: sc.duplicate }, independent: base.independent, models: base.models, selfTest: base.selfTest || evalStratum([], synth, G_, opts).selfTest, gate: G_, strata, strataCount: keys.length };
+  if (!one && keys.length > 1) for (const id of Object.keys(out.models)) { const m = out.models[id]; m.proposeVerified = false; m.status = `地域・版・シーズンが混在(${keys.length}層)のため合算では判定しません。層ごとの結果(strata)を確認してください`; }
+  out.realReports = real.length; out.excluded = { notClean: base.notClean, missingCoef: base.missingCoef };
   return out;
 }
 

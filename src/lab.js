@@ -1,6 +1,6 @@
 (function () {
 'use strict';
-const E = ShinsenEngine, R = ShinsenRegistry, P = ShinsenReport, S = ShinsenSearch2, V = ShinsenEvidence, LV = ShinsenLevels, CT = ShinsenCatalog, $ = (id) => document.getElementById(id);
+const E = ShinsenEngine, R = ShinsenRegistry, P = ShinsenReport, S = ShinsenSearch2, V = ShinsenEvidence, LV = ShinsenLevels, TRT = ShinsenTraits, CT = ShinsenCatalog, $ = (id) => document.getElementById(id);
 let info = null, cancelReq = false; // info: toFixture結果(読み込み済みデータ)
 const esc = (s) => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const pct = (x) => x == null ? '-' : (x * 100).toFixed(1) + '%';
@@ -150,7 +150,13 @@ $('evCompare').onclick = () => {
 /* 7. 研究モード */
 let rcat = null;
 $('rcLevel').innerHTML = '<option value="10">戦法レベル: Lv10</option><option value="1">戦法レベル: Lv1</option>' + [2, 3, 4, 5, 6, 7, 8, 9].map(l => `<option value="${l}">戦法レベル: Lv${l}(未掲載)</option>`).join('');
-const rcSel = () => { const tl = {}; document.querySelectorAll('.rcTl').forEach(s => { if (s.value) tl[s.dataset.id] = +s.value; }); return { level: +$('rcLevel').value, version: $('rcVersion').value, rangePick: $('rcPick').value || null, partial: $('rcPartial').checked, tacticLevels: tl }; };
+const rcSel = () => { const tl = {}; document.querySelectorAll('.rcTl').forEach(s => { if (s.value) tl[s.dataset.id] = +s.value; }); const ty = $('rcType').value; return { level: +$('rcLevel').value, version: $('rcVersion').value, rangePick: $('rcPick').value || null, partial: $('rcPartial').checked, tacticLevels: tl, rankUp: +$('rcRank').value, troopType: ty === 'auto' ? 'auto' : +ty }; };
+$('rcTraitImport').onclick = () => {
+  if (!rcat) { note('rcSummary', '先に研究用資料を取り込んでください', 'bad'); return; }
+  try { const lg = TRT.attachTraits(rcat, parse($('rcTraitText').value)); const bad = lg.troopBonusChecks.filter(x => !x.consistent);
+    note('rcSummary', `<p><b>特性を結合しました（未検証・保存しません）</b> 結合${lg.joined.length}名・未結合${lg.unmatched.length}名${lg.unmatched.length ? '(' + esc(lg.unmatched.join('、')) + ')' : ''}・出典間の矛盾${lg.conflicts.length}件</p><p class="small">凸数を選ぶと、解放された特性が研究モードに反映されます。兵種ボーナスは特性側のみ使用し、マスターの値は二重に加えません。${bad.length ? '兵種ボーナスがマスターと特性で食い違う武将: ' + esc(bad.map(x => x.general).join('、')) + '(矛盾として登録)' : ''}</p>`); }
+  catch (e) { note('rcSummary', esc(e.message), 'bad'); }
+};
 $('rcImport').onclick = () => {
   try {
     const ev = parse($('rcText').value), r = CT.importEvidence2(ev); rcat = r.catalog; const rp2 = r.report;
@@ -164,6 +170,7 @@ function rcResult(r) {
   let h = `<p class="ng"><b>${esc(r.banner)}</b></p><p class="ng">${esc(E.formulaStatus().banner)}</p>`;
   if (r.error) h += `<p class="ng">探索できません: ${esc(r.reason)}</p>`; else h += `<p>${r.battles}試合（v1基準モデル・研究モード）</p><table><tr><th>#</th><th>編成</th><th>スコア</th></tr>${r.top.map((t, i) => `<tr><td>${i + 1}</td><td>${esc(t.names)}</td><td>${t.score}</td></tr>`).join('')}</table>`;
   h += '<details open><summary>戦法の採否と除外理由</summary>' + tbl(['戦法', 'Lv', '版', '採否', '理由'], cov.map(c => [c.name + (c.owner ? '(' + c.owner + ')' : ''), 'Lv' + c.level, c.version + (c.versionNote ? '※' + c.versionNote : ''), st[c.status], c.reasons.join(' / ')])) + '</details>';
+  if (r.coverage.traits && r.coverage.traits.length) h += '<details><summary>武将特性（凸数ごとの有効・未解放・除外）</summary>' + tbl(['武将', '凸', '有効', '未解放', '除外/戦闘外'], r.coverage.traits.map(x => [x.general, x.rank, x.active.map(a => a.name).join('、') || '-', x.inactive.length + '件', x.excluded.map(e => e.name + '(' + e.reason + ')').concat((x.nonBattle || []).map(n => n.name + '(' + n.note + ')')).join(' / ') || '-'])) + '</details>';
   const bad = r.coverage.generals.filter(g => g.status === 'excluded'); if (bad.length) h += '<details><summary>除外された武将</summary>' + tbl(['武将', '理由'], bad.map(g => [g.name, g.reasons.join(' / ')])) + '</details>';
   h += '<details><summary>この結果が依存している仮定(' + r.assumptions.length + ')</summary><ul>' + r.assumptions.map(a => '<li>' + esc(a) + '</li>').join('') + '</ul></details>';
   if (r.conflicts.length) h += '<p class="ng">未解決の出典間矛盾(' + r.conflicts.length + '件): ' + esc(r.conflicts.map(c => c.tactic + ' ' + c.param + (c.level ? ' Lv' + c.level : '')).join('、')) + '。該当レベルは使用していません。</p>';

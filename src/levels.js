@@ -20,8 +20,9 @@ function getLevel(c, lv) {
   if (!c) return { status: 'unknown', value: null, reason: 'パラメータが登録されていません' };
   if (c.conflict && c.conflict.unresolved !== false && (c.conflict.level == null || c.conflict.level === lv)) return { status: 'conflict', value: null, reason: '出典間の矛盾が未解決(候補: ' + c.conflict.candidates.map(x => x.value).join('/') + ')', conflict: c.conflict };
   const v = c.byLevel[lv];
-  if (typeof v === 'number') return { status: 'known', value: v, tier: c.tier, source: c.source };
-  if (typeof c.unlabeled === 'number') return { status: 'unlabeled', value: c.unlabeled, reason: 'レベルとの対応が未確認の掲載値', tier: c.tier, source: c.source };
+  if (typeof v === 'number') return { status: 'known', value: v, tier: c.tier, source: c.source, unit: c.unit };
+  if (typeof c.unlabeled === 'number') return { status: 'unlabeled', value: c.unlabeled, reason: 'レベルとの対応が未確認の掲載値', tier: c.tier, source: c.source, unit: c.unit };
+  if (c.missingInEarlier) return { status: 'unknown', value: null, reason: '旧版の出典にこの値が無い(未収録は実行不可。現行の値を流用しません)' };
   return { status: 'unknown', value: null, reason: `Lv${lv}の値は未掲載(補間しません。掲載レベル: ${knownLevels(c).join('/') || 'なし'})` };
 }
 function validateCell(c, w) {
@@ -50,7 +51,7 @@ function resolveTactic(t, sel) {
   for (const e of v.effects) {
     const params = {}; let bad = false;
     for (const name of Object.keys(e.params || {})) { const r = resolveParam(e, name, lv); params[name] = r; if (r.status === 'unknown' || r.status === 'conflict') { out.issues.push({ effect: e.id, kind: e.kind, param: name, status: r.status, reason: r.reason }); bad = true; } else if (r.status === 'unlabeled') out.issues.push({ effect: e.id, kind: e.kind, param: name, status: 'unlabeled', reason: r.reason, soft: true }); }
-    out.effects.push({ id: e.id, kind: e.kind, timing: e.timing, target: e.target, params, desc: e.desc, unresolved: e.unresolved || [], blocked: bad });
+    out.effects.push({ id: e.id, kind: e.kind, timing: e.timing, target: e.target, params, desc: e.desc, unresolved: e.unresolved || [], requires: e.requires || [], blocked: bad });
   }
   return out;
 }

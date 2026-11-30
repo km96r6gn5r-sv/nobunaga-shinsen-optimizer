@@ -34,3 +34,9 @@
 - `src/catalog.js` … 研究用カタログ(catalog-0.1)の取り込みと研究モードのコンパイル・探索・仮定への感度。**研究モードは承認済みの推薦ではない**。
 - 研究用資料(第2便など)は公開同梱しない: `data/private/`(.gitignore)に手元保管、検証ラボには貼り付けで読み込む(保存しない)。テストは架空資料 `tests/fixtures/mini-evidence2.js`。
 - テスト: `node tests/phase3.js`。報告書: `REPORT-phase3.md`
+
+## 第4工程（監査対応・効果処理基盤・特性/凸数）
+- `src/traits.js` … 武将特性・凸数（差分資料の結合、凸数ごとの有効化、兵種レベル、配分点、研究モードへのコンパイル）。
+- エンジンの研究用基盤: イベント発行/反応・状態(スタック/消費)・対象集合ID・反応の深さ制限（既定の挙動は不変）。
+- 研究用資料(第2便・第3便)は公開同梱禁止: `data/private/`(.gitignore)。テストは架空資料 `tests/fixtures/`。
+- テスト: `node tests/phase4.js`。報告書: `REPORT-phase4.md`

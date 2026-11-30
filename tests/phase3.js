@@ -24,7 +24,7 @@ const cat0 = C.importEvidence2(mkEvidence()).catalog, T = (name) => cat0.tactics
 
   console.log('--- 2. 取り込み: パラメータの個別管理・版・矛盾 ---');
   const rep = C.importEvidence2(mkEvidence()).report;
-  chk('架空資料: 武将6・戦法12(能動6+固有6)・研究用・公開不可を保持', rep.generals === 6 && rep.tactics === 12 && cat0.meta.researchOnly === true && cat0.meta.republishAllowed === false && rep.republishAllowed === false);
+  chk('架空資料: 武将7・戦法13(能動6+固有7)・研究用・公開不可を保持', rep.generals === 7 && rep.tactics === 13 && cat0.meta.researchOnly === true && cat0.meta.republishAllowed === false && rep.republishAllowed === false);
   const heal = T('テスト指揮').versions.current.effects[0].params, dmg = T('全体A').versions.current.effects[0].params;
   chk('発動率(外側)・内部確率・ダメージ率・回復率・付与量・属性補正を別々のパラメータとして管理', Object.keys(heal).join() === 'innerChance:allChance,healRate:rate' && Object.keys(dmg).join() === 'damageRate:rate' &&
     L.paramKindOf('commander.damageRate:rate') === 'damageRate' && T('テスト受動').versions.current.effects[0].params['innerChance:chance'] && T('テスト買い').versions.current.effects[0].params['attrMod:value'] && Object.keys(L.PARAM_KINDS).length === 6);
@@ -35,7 +35,7 @@ const cat0 = C.importEvidence2(mkEvidence()).catalog, T = (name) => cat0.tactics
   const rt1 = L.resolveTactic(T('テスト突撃'), { level: 5, version: 'current' }); chk('Lv5で解決すると全パラメータが未掲載として一覧される', rt1.issues.length >= 2 && rt1.issues.every(i => i.status === 'unknown') && rt1.effects.every(e => e.blocked));
   chk('版は明示が必要(無い版を指定するとエラー)', (() => { try { L.resolveTactic(T('全体A'), { level: 1, version: 'earlier' }); return false; } catch (e) { return /旧版|版/.test(e.message); } })());
   const t3 = T('テスト突撃'); chk('調整前後の戦法を別の版として保持(現行/旧版)・調整日は未確認(null)', t3.versions.earlier && t3.versions.current.status === 'current-candidate' && t3.versions.earlier.status === 'earlier' && t3.versions.current.appliedDate === null && t3.versions.earlier.appliedDate === null);
-  const d3 = L.diffVersions(t3, 10); chk('調整前後の差分表: 変わった値だけ(200→180)・実機の版は未確定と明記', d3.rows.length === 1 && d3.rows[0].earlier === 180 && d3.rows[0].current === 200 && /未確定/.test(d3.note));
+  const d3 = L.diffVersions(t3, 10), known = d3.rows.filter(r => r.earlierStatus === 'known'); chk('調整前後の差分表: 出典にある旧値(200→180)だけが値を持ち、他は旧版の出典に無い(null)・実機の版は未確定と明記', known.length === 1 && known[0].earlier === 180 && known[0].current === 200 && d3.rows.filter(r => r.earlierStatus === 'unknown').length >= 1 && d3.rows.filter(r => r.earlierStatus === 'unknown').every(r => r.earlier === null) && /未確定/.test(d3.note));
   chk('対応づけできない旧版の項目は earlierNotes に保持(捨てない)', t3.versions.earlier.earlierNotes.deputySteal === false);
   chk('旧版を作っても現行の値は不変', t3.versions.current.effects[0].params['damageRate:rate'].byLevel[10] === 200 && L.diffVersions(T('全体A'), 10) === null);
   const conf = cat0.conflicts, cc = conf.find(x => x.tactic === '回復C'); chk('出典間の矛盾を検証対象として抽出(候補4出典・未解決・使用禁止)', cc && cc.status === 'open' && cc.blocking && cc.level === 10 && cc.candidates.length === 3 && cc.distinctValues === 2, JSON.stringify(cc && cc.candidates.map(x => x.value)));
@@ -61,14 +61,18 @@ const cat0 = C.importEvidence2(mkEvidence()).catalog, T = (name) => cat0.tactics
   chk('能動の発動率はレベル非依存の掲載値(仮定として明記)・準備ターン反映', a10.tactic.rate === 0.3 && a10.tactic.kind === I.K_PREP && a10.tactic.prep === 1 && a10.assumptions.some(a => /レベル非依存/.test(a)));
   const hc10 = comp('回復C', { level: 10 }), hc1 = comp('回復C', { level: 1 }); chk('矛盾する値のレベルは除外・他のレベルは採用', hc10.status === 'excluded' && /矛盾/.test(hc10.reasons.join()) && hc1.status === 'included' && hc1.tactic.fx[0].tg === 'a2' && hc1.tactic.fx[0].c === 0.54);
   const mx = comp('混合E', {}), mxp = comp('混合E', { partial: true }); chk('厳格モード: 未対応効果を含む戦法は除外 / 研究(部分)モード: 対応できる効果だけ採用し除外効果を明記', mx.status === 'excluded' && /厳格モード/.test(mx.reasons[0]) && mxp.status === 'partial' && mxp.dropped.length === 1 && /属性低下/.test(mxp.dropped[0].reason));
-  const rg = comp('範囲F', {}), rgm = comp('範囲F', { rangePick: 'min' }), rgx = comp('範囲F', { rangePick: 'max' }); chk('対象数が範囲のとき: 指定が無ければ除外、min/maxを選ぶと固定して仮定に明記', rg.status === 'excluded' && /範囲/.test(rg.reasons.join()) && rgm.tactic.fx[0].tg === 'e2' && rgx.tactic.fx[0].tg === 'e3' && rgm.assumptions.some(a => /最小/.test(a)));
+  const rg = comp('範囲F', {}), rgm = comp('範囲F', { rangePick: 'min', partial: true }), rgx = comp('範囲F', { rangePick: 'max', partial: true }); chk('対象数が範囲のとき: 指定が無ければ除外、min/maxを選ぶと固定して仮定に明記', rg.status === 'excluded' && /範囲/.test(rg.reasons.join()) && rgm.tactic.fx[0].tg === 'e2' && rgx.tactic.fx[0].tg === 'e3' && rgm.assumptions.some(a => /最小/.test(a)) && rgm.status === 'partial' && comp('範囲F', { rangePick: 'min' }).status === 'excluded');
   const c1 = comp('持続D', {}); chk('継続ダメージ(候補): 付与時固定・ターン終了時・属性から種別を決定', c1.tactic.fx[0].t === 'dot' && c1.tactic.fx[0].turns === 3 && c1.tactic.fx[0].dk === 'phys' && c1.assumptions.some(a => /付与時の値を固定/.test(a)));
   const pu = comp('テスト突撃', { partial: true }), pe = C.compileTactic(T('テスト突撃'), { level: 10, partial: true, version: 'earlier' });
-  chk('突撃: 外側発動率はレベル別(Lv10=0.6)・大将技の倍率(cc)・同一対象・追撃種別。旧版では倍率が180', pu.tactic.kind === I.K_PURSUIT && pu.tactic.rate === 0.6 && pu.tactic.fx[0].c === 2 && pu.tactic.fx[0].cc === 2.4 && pu.tactic.fx[0].tg === 'same' && pe.tactic.fx[0].c === 1.8 && pe.version === 'earlier');
-  const vn = C.compileTactic(T('全体A'), { level: 10, version: 'earlier' }); chk('旧版が無い戦法は現行を使い、その旨を記録', vn.version === 'current' && /旧版は無い/.test(vn.versionNote));
+  const pc = (n, sel) => C.compileTactic(T(n), Object.assign({ level: 10, partial: true }, sel));
+  chk('突撃(研究): 通常攻撃後の反応(命中が条件)として登録。外側発動率はレベル別(Lv10=0.6)・大将技の倍率(cc)・同一対象', pu.tactic.kind === 0 && pu.tactic.reacts.length === 1 && pu.tactic.reacts[0].ev === 'normal-done' && pu.tactic.reacts[0].requireHit === true && pu.tactic.reacts[0].chance === 0.6 && pu.tactic.reacts[0].fx[0].c === 2 && pu.tactic.reacts[0].fx[0].cc === 2.4 && pu.tactic.reacts[0].fx[0].tg === 'same');
+  chk('旧版: 大将時の値が旧版の出典に無いため、現行の大将倍率を流用せず実行不可(除外)', pe.status === 'excluded' && /大将時の倍率: 旧版の出典にこの値が無い/.test(pe.reasons.join()) && pe.version === 'earlier');
+  const po = pc('テスト旧版', { version: 'earlier' }), pn = pc('テスト旧版', {}), pl1 = pc('テスト旧版', { version: 'earlier', level: 1 });
+  chk('旧版が完全に出典にある戦法は旧版の値(150)で実行でき、現行(200)と区別される。Lv1など旧版に値が無いレベルは実行不可', po.status !== 'excluded' && po.tactic.reacts[0].fx[0].c === 1.5 && pn.tactic.reacts[0].fx[0].c === 2 && pl1.status === 'excluded' && po.version === 'earlier');
+  const vn = C.compileTactic(T('全体A'), { level: 10, version: 'earlier' }); chk('旧版が無い戦法は現行へ黙って切り替えず、実行不可(除外)と理由を出す', vn.status === 'excluded' && /現行へ黙って切り替えません/.test(vn.reasons.join()) && vn.version === 'earlier');
   const ps = comp('テスト受動', { partial: true, rangePick: 'min' }), pm = comp('テスト受動', { partial: true, rangePick: 'max' });
-  chk('受動の100%表記は判定に使わず内部確率のみ(0.5)、大将時の加算は大将だけ(0.6)・攻撃回数の範囲はmin/maxで固定', ps.tactic.kind === I.K_TURN && ps.tactic.rate === 0.5 && near(ps.tactic.rateCmd, 0.6, 1e-9) && ps.tactic.fx.length === 1 && pm.tactic.fx.length === 2 && ps.assumptions.some(a => /100%表記/.test(a)) && /積み上がる/.test(ps.dropped[0].reason));
-  const pi = comp('テスト指揮', {}), rs = comp('テスト休養', {}); chk('毎ターン回復(全体確率の置換を仮定)・回避+休養(開始ターン付き)', pi.tactic.kind === I.K_TURN && pi.tactic.fx[0].allp === 0.5 && pi.tactic.rate === 1 && rs.tactic.kind === 0 && rs.tactic.fx[0].a === I.A_DODGE && rs.tactic.fx[1].from === 3 && rs.tactic.fx[1].turns === 3);
+  chk('受動の100%表記は判定に使わず内部確率のみ(0.5)、大将時の加算は大将だけ(0.6)・攻撃回数の範囲はmin/maxで固定。行動前の反応として登録', ps.tactic.reacts.length === 1 && ps.tactic.reacts[0].ev === 'before-action' && ps.tactic.reacts[0].scope === 'self' && ps.tactic.reacts[0].chance === 0.5 && near(ps.tactic.reacts[0].chanceCmd, 0.6, 1e-9) && ps.tactic.reacts[0].fx.length === 1 && pm.tactic.reacts[0].fx.length === 2 && ps.assumptions.some(a => /100%表記/.test(a)) && /積み上がる/.test(ps.dropped[0].reason) && ps.status === 'partial');
+  const pi = comp('テスト指揮', {}), rs = comp('テスト休養', {}); chk('毎ターン回復(全体確率の置換を仮定)は毎ターンの反応・回避+休養(開始ターン付き)は開戦前', pi.tactic.reacts.length === 1 && pi.tactic.reacts[0].ev === 'turn-start' && pi.tactic.reacts[0].fx[0].allp === 0.5 && pi.tactic.reacts[0].chance === undefined && rs.tactic.fx[0].a === I.A_DODGE && rs.tactic.fx[1].from === 3 && rs.tactic.fx[1].turns === 3);
   chk('未対応の固有効果(旗サイクル等)は理由つきで除外し、効果なしとして計算しない', comp('テスト旗', {}).status === 'excluded' && /周期的/.test(comp('テスト旗', {}).reasons.join()));
 
   console.log('--- 5. 研究モード(承認済み推薦とは別) ---');
@@ -79,7 +83,7 @@ const cat0 = C.importEvidence2(mkEvidence()).catalog, T = (name) => cat0.tactics
   const r1 = await C.researchSearch(cat0, { level: 10, partial: true, rangePick: 'min' }, { budget: 8640 });
   chk('研究モードの探索: 結果に承認済みでない旨の警告・仮定・除外理由を含む', !r1.error && r1.mode === 'research' && /承認済みの推薦ではありません/.test(r1.banner) && r1.top.length === 10 && r1.assumptions.length > 3 && r1.coverage.tactics.some(t => t.status === 'excluded' && t.reasons.length), `top1=${r1.top[0] && r1.top[0].score}`);
   const r2 = await C.researchSearch(cat0, { level: 10, partial: false }, { budget: 8640 });
-  chk('厳格モードで武将が足りなければ理由つきで中止(固まらない)', r2.error === 'infeasible' && /武将が足りません/.test(r2.reason), r2.reason);
+  chk('厳格モードは近似・未対応を含む戦法を除外し(理由に明記)、部分モードより採用が少ない。足りなければ理由つきで中止(固まらない)', r2.coverage.tactics.some(c => /厳格モード/.test(c.reasons.join())) && r2.coverage.tactics.filter(c => c.status !== 'excluded').length < r1.coverage.tactics.filter(c => c.status !== 'excluded').length, r2.reason || 'ok');
   const r3 = await C.researchSearch(cat0, { level: 5, partial: true, rangePick: 'min' }, { budget: 8640 });
   chk('未掲載レベル(Lv5)の研究モードは、レベル表の値が無いため探索できない', r3.error === 'infeasible' && r3.coverage.tactics.filter(t => /Lv5の値は未掲載/.test(t.reasons.join())).length >= 4);
   const sn = await C.sensitivity(cat0, { level: 10, partial: true, rangePick: 'min' }, [{ label: 'Lv10', sel: {} }, { label: 'Lv1', sel: { level: 1 } }, { label: '範囲最大', sel: { rangePick: 'max' } }], { budget: 8640 });
@@ -126,7 +130,7 @@ const cat0 = C.importEvidence2(mkEvidence()).catalog, T = (name) => cat0.tactics
   chk('大将時の発動率(rateCmd): 大将のとき約100%・副将のとき約10%', rc(true) >= 290 && rc(false) < 80, `${rc(true)} / ${rc(false)}`);
 
   console.log('--- 7b. 戦報の戦法記録(レベル1〜10・表示発動率・効果数値) ---');
-  const P = require('../src/report.js'), mkRep = (tac) => ({ schemaVersion: 'report-0.1', id: 'rpt-x', synthetic: false, source: { region: '日本', season: 'S', gameVersion: '1', collectedAt: '2026-11-29', consent: true, anonymized: true }, events: [{ kind: 'phys', atk: 80, def: 70, troops: 5000, atkType: 0, dstType: 1, value: 300, clean: true, tactic: tac }] });
+  const P = require('../src/report.js'), mkRep = (tac) => ({ schemaVersion: 'report-0.1', id: 'rpt-x', synthetic: false, source: { region: '日本', season: 'S', gameVersion: '1', collectedAt: '2026-11-29', consent: true, anonymized: true }, events: [{ kind: 'phys', atk: 80, def: 70, troops: 5000, atkType: 0, dstType: 1, value: 300, coef: 1.5, statsEffective: true, clean: true, tactic: tac }] });
   chk('戦報: 戦法の名前・レベル(1〜10)・表示発動率・効果数値・版を記録できる(省略も可)', P.validateReport(mkRep({ name: '戦法', level: 10, displayedActivationPct: 35, effectValues: { damageRate: 200 }, version: 'current' })).ok && P.validateReport(mkRep(undefined)).ok && P.validateReport(mkRep({ name: '戦法' })).ok);
   chk('戦報: 不正なレベル・表示発動率・効果数値・版は拒否', [{ name: 'x', level: 0 }, { name: 'x', level: 11 }, { name: 'x', level: 2.5 }, { name: 'x', displayedActivationPct: 120 }, { name: 'x', effectValues: { a: 'b' } }, { name: 'x', version: 'old' }, { level: 3 }].every(t => !P.validateReport(mkRep(t)).ok));
   console.log('--- 8. 公開同梱の保留(第2便はリポジトリ・公開ページに含めない) ---');

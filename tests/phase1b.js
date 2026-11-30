@@ -7,7 +7,7 @@ let fail = 0; const chk = (n, ok, d) => { console.log((ok ? 'PASS ' : 'FAIL ') +
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // テスト専用の「実戦報の体裁」の報告(実ゲームのデータではない)
 const realLike = (i, n, model, group) => { const r = P.makeSyntheticEvents(n, 9000 + i, model || { physModel: 'B' }); r.synthetic = false; r.id = 'rpt-' + i; r.groupKey = group || 'grp' + (i % 16);
-  r.source = { region: '日本', season: 'S1', gameVersion: '1.0', collectedAt: '2026-11-29', consent: true, anonymized: true, battleId: 'b' + i }; return r; };
+  r.source = { region: '日本', season: 'S1', gameVersion: '1.0', collectedAt: '2026-11-29', consent: true, anonymized: true, battleId: 'b' + i }; r.events.forEach(e => { e.statsEffective = true; }); return r; };
 const reals = (n, per, model) => Array.from({ length: n }, (_, i) => realLike(i, per, model));
 const gate = (rs) => P.compareEvents(rs);
 

@@ -42,9 +42,12 @@ table{border-collapse:collapse;width:100%;min-width:620px;font-size:.82rem}td,th
 <div class="warn"><b>研究用資料の扱い:</b> このページには第2便などの研究用資料は含まれていません。貼り付けた内容は端末内でのみ処理され、保存・送信されません。研究モードは<b>承認済みの推薦ではなく</b>、未検証の公開資料と仮定に基づく試行です。</div>
 <textarea id="rcText" rows="4" placeholder="研究用資料(public-evidence-0.1形式)を貼り付け"></textarea>
 <button id="rcImport">取り込む</button>
+<textarea id="rcTraitText" rows="2" placeholder="(任意) 武将特性の差分資料(public-evidence-traits-0.1)を貼り付け。武将名で結合します"></textarea><button id="rcTraitImport" class="sub">特性を結合</button>
 <div id="rcSummary" class="out"></div>
 <div id="rcControls" hidden>
 <div style="display:flex;gap:6px;flex-wrap:wrap"><select id="rcLevel" style="width:auto"></select><select id="rcVersion" style="width:auto"><option value="current">版: 現行(掲載時点候補)</option><option value="earlier">版: 調整前(旧版があるもの)</option></select>
+<select id="rcRank" style="width:auto"><option value="0">凸数: 0凸</option><option value="1">1凸</option><option value="2">2凸</option><option value="3">3凸</option><option value="4">4凸</option><option value="5">5凸</option></select>
+<select id="rcType" style="width:auto"><option value="auto">部隊の兵種: 自動(仮定)</option><option value="0">足軽</option><option value="1">騎兵</option><option value="2">弓兵</option><option value="3">鉄砲</option></select>
 <select id="rcPick" style="width:auto"><option value="">範囲の抽選: 指定しない(範囲のある効果は除外)</option><option value="min">範囲は最小で固定</option><option value="max">範囲は最大で固定</option></select></div>
 <label class="small"><input type="checkbox" id="rcPartial" checked> 部分モード: 対応できる効果だけ計算し、未対応の効果は除外(理由を表示)。オフ=厳格(1つでも未対応なら戦法ごと除外)</label>
 <div class="small">戦法ごとのレベル(「全体」=上の設定)。掲載されているのはLv1とLv10だけで、中間は補間しません。</div><div style="overflow-x:auto"><table id="rcTactics"></table></div>
@@ -138,7 +141,7 @@ function mergeDeep(a, b) {
 function makeRules(over) { return mergeDeep(DEFAULT_RULES, over); }
 
 /* ---------- 定数 ---------- */
-const A_ATK = 0, A_DEF = 1, A_INT = 2, A_SPD = 3, A_DEALT = 4, A_TAKEN = 5, A_REGEN = 6, A_STUN = 7, A_DISARM = 8, A_SILENCE = 9, A_RATE = 10, A_DODGE = 11, A_DOT = 12; // 11/12: 研究モード用の候補効果(回避・継続ダメージ)
+const A_ATK = 0, A_DEF = 1, A_INT = 2, A_SPD = 3, A_DEALT = 4, A_TAKEN = 5, A_REGEN = 6, A_STUN = 7, A_DISARM = 8, A_SILENCE = 9, A_RATE = 10, A_DODGE = 11, A_DOT = 12, A_NEXT = 13, A_DEALT_P = 14, A_DEALT_S = 15, A_TAKEN_P = 16, A_TAKEN_S = 17; // 13〜17: 研究モード用(次の被ダメージ軽減・兵刃/計略別の与被ダメージ補正) // 11/12: 研究モード用の候補効果(回避・継続ダメージ)
 const STATE = { stun: A_STUN, disarm: A_DISARM, silence: A_SILENCE };
 const K_PASSIVE = 0, K_ACTIVE = 1, K_PREP = 2, K_PURSUIT = 3, K_TURN = 4; // K_TURN: 毎ターン自身の行動前に判定(研究モード用)
 const NB = 10; // 1武将あたりのバフ枠
@@ -149,7 +152,8 @@ function newState() {
     troops: new Float64Array(6), wounded: new Float64Array(6), dead: new Float64Array(6),
     dealt: new Float64Array(6), taken: new Float64Array(6), healed: new Float64Array(6), ew: new Float64Array(6),
     t0: new Float64Array(6), base: new Float64Array(24), type: new Int8Array(6), level: new Float64Array(6),
-    bAttr: new Int8Array(6 * NB), bKey: new Int32Array(6 * NB), bAmt: new Float64Array(6 * NB), bExp: new Int16Array(6 * NB), bFrom: new Int16Array(6 * NB), bSrc: new Int8Array(6 * NB), lastTgt: new Int8Array(6), hasDodge: false, hasDot: false,
+    bAttr: new Int8Array(6 * NB), bKey: new Int32Array(6 * NB), bAmt: new Float64Array(6 * NB), bExp: new Int16Array(6 * NB), bFrom: new Int16Array(6 * NB), bSrc: new Int8Array(6 * NB), lastTgt: new Int8Array(6), hasDodge: false, hasDot: false, hasNext: false, hasKindPct: false, noConsume: false,
+    bStk: new Int8Array(6 * NB), tl: new Uint8Array(36), didNormal: new Int8Array(6), hitNormal: new Int8Array(6), flag: new Uint8Array(6), once: new Uint8Array(18), depth: 0, depthCut: 0, evp: null, sets: null,
     prep: new Int8Array(18), cd: new Int8Array(18), ord: new Int8Array(6), tt: new Int8Array(6), tmp: new Int8Array(6),
     events: 0, unsup: 0, viol: 0, winner: 2, turns: 0, cs: 0,
   };
@@ -176,7 +180,7 @@ function applyBuff(S, u, key, attr, amt, exp, turn, from, src) {
     if (S.bExp[k] < turn) { if (free < 0) free = k; } else if (S.bExp[k] < minE) { minE = S.bExp[k]; minK = k; }
   }
   if (slot < 0) slot = free >= 0 ? free : minK;
-  S.bKey[slot] = key; S.bAttr[slot] = attr; S.bAmt[slot] = amt; S.bExp[slot] = exp; S.bFrom[slot] = from || 0; S.bSrc[slot] = src == null ? -1 : src; if (attr >= A_DODGE) { if (attr === A_DODGE) S.hasDodge = true; else if (attr === A_DOT) S.hasDot = true; }
+  S.bKey[slot] = key; S.bAttr[slot] = attr; S.bAmt[slot] = amt; S.bExp[slot] = exp; S.bFrom[slot] = from || 0; S.bSrc[slot] = src == null ? -1 : src; if (attr >= A_DODGE) { if (attr === A_DODGE) S.hasDodge = true; else if (attr === A_DOT) S.hasDot = true; else if (attr === A_NEXT) S.hasNext = true; else if (attr >= A_DEALT_P) S.hasKindPct = true; } S.bStk[slot] = 1;
 }
 function levelMult(R, L) { // 武将レベルによる属性項の補正。level未指定/modeがnoneなら1(基準と同一)
   if (!L || !R.level || R.level.mode !== 'linear' || !R.level.points.length) return 1;
@@ -208,6 +212,8 @@ function dmg(S, R, src, dst, kind, coef, rng, turn) {
   if (base < 0) base = 0;
   if (R.round.at === 'base+final') base = rnd(R, base);
   let d = base * coef * (1 + pct(S, R, src, A_DEALT, turn)) * (1 + pct(S, R, dst, A_TAKEN, turn));
+  if (S.hasKindPct) { const ph = kind !== 2; d *= (1 + pct(S, R, src, ph ? A_DEALT_P : A_DEALT_S, turn)) * (1 + pct(S, R, dst, ph ? A_TAKEN_P : A_TAKEN_S, turn)); } // 兵刃/計略別の補正は別係数として乗算(合成順は未確認の仮定)
+  if (S.hasNext && !S.noConsume) for (let j = dst * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_NEXT && S.bExp[j] >= turn) { d *= 1 + S.bAmt[j]; S.bExp[j] = -1; break; } // 次の被ダメージ軽減: 1回で消費
   if (kind !== 2 || R.compat.onStrat) {
     const ts = S.type[src], td = S.type[dst];
     if (td === (ts + 1) % 4) d *= R.compat.adv; else if (ts === (td + 1) % 4) d *= R.compat.dis;
@@ -237,6 +243,8 @@ function pickTargets(S, u, tg, rng) {
   const side = u < 3 ? 0 : 3, foe = u < 3 ? 3 : 0;
   let n = 0;
   if (tg === 'self') { S.tt[0] = u; return 1; }
+  if (tg === 'evA' || tg === 'evB') { const x = S.evp ? (tg === 'evA' ? S.evp.a : S.evp.b) : -1; if (x >= 0 && S.troops[x] > 0) { S.tt[0] = x; return 1; } return 0; } // イベントの当事者(対象集合)
+  if (tg.length > 4 && tg.charCodeAt(3) === 58 && tg.startsWith('set:')) { const arr = S.sets && S.sets[tg.slice(4)]; let m = 0; if (arr) for (const x of arr) if (S.troops[x] > 0) S.tt[m++] = x; return m; } // 保存済みの対象集合
   if (tg === 'same') { const x = S.lastTgt[u]; if (x >= 0 && S.troops[x] > 0) { S.tt[0] = x; return 1; } return 0; } // 直前の通常攻撃の対象(候補)
   const lo = (tg[0] === 'a') ? side : foe;
   for (let i = lo; i < lo + 3; i++) if (S.troops[i] > 0) S.tmp[n++] = i;
@@ -253,7 +261,7 @@ function pickTargets(S, u, tg, rng) {
 function over(S) { return S.troops[0] <= 0 || S.troops[3] <= 0; }
 
 function fire(S, ctx, u, tac, turn, rng, log) {
-  const R = ctx.rules;
+  const R = ctx.rules, prevSets = S.sets; S.sets = null; // 対象集合は1回の発動の中だけ有効
   if (S.troops[u] <= 0) S.viol++;
   for (let i = 0; i < tac.fx.length; i++) {
     const e = tac.fx[i]; S.events++;
@@ -261,30 +269,63 @@ function fire(S, ctx, u, tac, turn, rng, log) {
     if (e.t === 'unsup') { S.unsup++; if (log) log.push([turn, u, tac.id, i, 'unsup', [], 0]); continue; }
     const c = (e.cc != null && (u === 0 || u === 3)) ? e.cc : e.c; // 大将技: 大将(0/3番)のときだけ倍率を置換(候補)
     const n = pickTargets(S, u, e.allp && rng() < e.allp ? 'aAll' : e.tg, rng); // allp: 全体になる確率(候補)
+    if (e.save) (S.sets || (S.sets = {}))[e.save] = Array.prototype.slice.call(S.tt, 0, e.saveFirst ? Math.min(1, n) : n); // saveFirst: 最初の対象だけを保存(初撃の対象)
     for (let j = 0; j < n; j++) {
       const t = S.tt[j]; let val = 0;
       if (S.troops[t] <= 0 && e.t !== 'buff' && e.t !== 'state' && e.t !== 'rate' && e.t !== 'rest') continue;
       switch (e.t) {
         case 'phys': case 'strat':
           if (S.hasDodge && dodged(S, t, turn, rng)) { val = 0; break; }
-          val = applyDamage(S, R, u, t, dmg(S, R, u, t, e.t === 'phys' ? 1 : 2, c, rng, turn)); break;
+          val = applyDamage(S, R, u, t, dmg(S, R, u, t, e.t === 'phys' ? 1 : 2, c, rng, turn)); if (ctx.hasEvents && val > 0) emit(S, ctx, 'damage-taken', t, u, val, e.t === 'phys' ? 1 : 2, rng, log, turn); break;
         case 'dot': { // 継続ダメージ(候補): 付与時に1回分を計算して固定(スナップショット)、各ターン終了時に与える
-          const amt = dmg(S, R, u, t, e.dk === 'phys' ? 1 : 2, c, rng, turn); val = amt;
+          S.noConsume = true; const amt = dmg(S, R, u, t, e.dk === 'phys' ? 1 : 2, c, rng, turn); S.noConsume = false; val = amt;
           applyBuff(S, t, key, A_DOT, amt, turn + e.turns - 1, turn, 0, u); break; }
         case 'heal':
-          val = doHeal(S, t, c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u]))); break;
+          { const amt = c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u])); val = doHeal(S, t, amt); if (ctx.hasEvents) emit(S, ctx, 'heal-executed', u, t, val, Math.floor(amt) - val, rng, log, turn); } break;
         case 'rest': { // 休養型: 付与時の値をスナップショット
           val = Math.floor(c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u])));
           applyBuff(S, t, key, A_REGEN, val, e.from ? e.from + e.turns - 1 : turn + e.turns - 1, turn, e.from || 0); break; } // from: 開始ターン(候補)
         case 'buff':
           val = e.ref != null ? e.f * effAttr(S, u, e.ref, turn) : e.v; // ref: 付与時スナップショット
           applyBuff(S, t, key, e.a, val, e.turns >= 99 ? 99 : turn + e.turns - 1, turn); break;
+        case 'threshold-loss': { const k = u * 6 + t; if (!S.tl[k] && S.troops[t] / S.t0[t] < e.th) { S.tl[k] = 1; val = applyDamage(S, R, u, t, Math.floor(rng() * e.mx * S.t0[t])); } break; } // 閾値を初めて下回った敵に最大兵力の0〜mx(研究用)
+        case 'flag': S.flag[t] = 1; val = 1; break; // 条件成立の記録(例: 敵総兵力が初めて閾値を下回った)
+        case 'stack': { // スタックする能力低下: 1層ごとに付与時の基礎値のv倍(負)。最大max層、再付与で層が増え期間は更新
+          const per = S.base[t * 4 + e.a] * e.v, exp = e.turns >= 99 ? 99 : turn + e.turns - 1; let k = -1;
+          for (let q = t * NB, z = q + NB; q < z; q++) if (S.bKey[q] === key && S.bAttr[q] === e.a && S.bExp[q] >= turn) { k = q; break; }
+          if (k >= 0) { if (S.bStk[k] < e.max) S.bStk[k]++; S.bAmt[k] = per * S.bStk[k]; S.bExp[k] = exp; val = S.bStk[k]; } else { applyBuff(S, t, key, e.a, per, exp, turn); val = 1; } break; }
+        case 'statpct': val = S.base[t * 4 + e.a] * e.v; applyBuff(S, t, key, e.a, val, e.turns >= 99 ? 99 : turn + e.turns - 1, turn); break; // 能力のv倍(%補正)を付与時に固定
+        case 'next': val = e.v; applyBuff(S, t, key, A_NEXT, e.v, e.turns >= 99 ? 99 : turn + e.turns - 1, turn); break; // 次の被ダメージだけ軽減(消費型)
+        case 'loss': { // 直接の兵力損失(負傷配分は通常のダメージと同じ)。of: max=最大兵力のpct / heal=直前の実回復量のpct(上限capOwn×自軍最大兵力) / randmax=最大兵力の0〜pct
+          let amt = e.of === 'heal' ? Math.min(e.pct * (S.evp ? S.evp.c : 0), (e.capOwn || 1) * S.t0[u]) : e.of === 'randmax' ? rng() * e.pct * S.t0[t] : e.pct * S.t0[t];
+          val = applyDamage(S, R, u, t, Math.floor(amt)); break; }
         case 'state': val = 1; applyBuff(S, t, key, STATE[e.s], 1, turn + e.turns - 1, turn); break;
         case 'rate': val = e.v; applyBuff(S, t, key, A_RATE, e.v, turn + e.turns - 1, turn); break;
       }
       if (log) log.push([turn, u, tac.id, i, e.t, t, val]);
     }
   }
+  S.sets = prevSets;
+}
+// イベントの発行(研究モード): 所有者を番号順・枠順に走査して反応を決定的に処理。連鎖は reactionDepth(既定2)で打ち切り
+function emit(S, ctx, ev, a, b, c, d, rng, log, turn) {
+  if (S.depth >= (ctx.rules.reactionDepth == null ? 2 : ctx.rules.reactionDepth)) { S.depthCut++; return; }
+  S.depth++; const sv = S.evp; S.evp = { a, b, c, d, turn };
+  for (let u = 0; u < 6; u++) {
+    const rs = ctx.react[u]; if (!rs || S.troops[u] <= 0) continue;
+    for (let k = 0; k < rs.length; k++) {
+      const r = rs[k]; if (r.ev !== ev) continue;
+      if (r.scope === 'self' ? a !== u : r.scope === 'side' ? (a < 3) !== (u < 3) : r.scope === 'srcself' ? b !== u : false) continue;
+      if (r.startTurn && turn < r.startTurn) continue; if (r.needFlag && !S.flag[u]) continue; if (r.once && S.once[u * 3 + r.slot]) continue;
+      if (r.kindOnly != null && d !== r.kindOnly) continue; if (r.requireHit && !c) continue;
+      if (r.cond && !r.cond(S, u)) continue;
+      const ch = (r.chanceCmd !== undefined && (u === 0 || u === 3)) ? r.chanceCmd : r.chance;
+      if (ch != null && !(rng() < ch)) continue;
+      if (r.once) S.once[u * 3 + r.slot] = 1;
+      fire(S, ctx, u, r.def, turn, rng, log); if (log) log.push([turn, u, r.def.id, -1, 'react:' + ev, a, 0]);
+    }
+  }
+  S.depth--; S.evp = sv;
 }
 function tacRate(S, u, tac, turn) {
   let r = tac.rate; if (tac.rateCmd !== undefined && (u === 0 || u === 3)) r = tac.rateCmd; // rateCmd: 大将時の発動率(候補。未指定なら通常と同じ)
@@ -298,6 +339,7 @@ function prepare(fixture, teamA, teamB, rules) {
   for (const team of [teamA, teamB]) for (const s of team.u) {
     const g = fixture.generals[s.g];
     ctx.units.push({ tacs: [fixture.tactics[g.innate], fixture.tactics[s.t[0]], fixture.tactics[s.t[1]]] }); if (ctx.units[ctx.units.length - 1].tacs.some(t => t.kind === K_TURN)) ctx.hasTurn = true;
+    { const u = ctx.units.length - 1, tc = ctx.units[u].tacs; tc.forEach((t, sl) => { if (t.fx && t.fx.some(e => e.tg === 'same')) ctx.track = true; if (t.reacts && t.reacts.length) { (ctx.react || (ctx.react = []))[u] = ctx.react[u] || []; t.reacts.forEach((r, k) => ctx.react[u].push(Object.assign({}, r, { slot: sl, def: { id: t.id + 1000 * (k + 1), fx: r.fx, name: t.name } }))); ctx.hasEvents = true; ctx.track = true; } }); }
     S.t0[i] = g.troops; S.type[i] = g.type; S.level[i] = g.level || 0;
     S.base[i * 4] = g.atk; S.base[i * 4 + 1] = g.def; S.base[i * 4 + 2] = g.int; S.base[i * 4 + 3] = g.spd; i++;
   }
@@ -308,6 +350,8 @@ function runBattle(ctx, seed, log) {
   const R = ctx.rules, S = ctx.s, U = ctx.units, rng = mulberry(seed);
   for (let i = 0; i < 6; i++) { S.troops[i] = S.t0[i]; S.wounded[i] = 0; S.dead[i] = 0; S.dealt[i] = 0; S.taken[i] = 0; S.healed[i] = 0; S.ew[i] = 0; }
   S.bExp.fill(-1); S.bAttr.fill(-1); S.bKey.fill(0); S.bAmt.fill(0); S.prep.fill(0); S.cd.fill(0); S.bFrom.fill(0); S.bSrc.fill(-1); S.lastTgt.fill(-1); S.hasDodge = false; S.hasDot = false;
+  S.hasNext = false; S.hasKindPct = false; S.depth = 0; S.depthCut = 0; S.evp = null; S.sets = null;
+  if (ctx.track || ctx.hasEvents) { S.bStk.fill(0); S.tl.fill(0); S.didNormal.fill(0); S.hitNormal.fill(0); S.flag.fill(0); S.once.fill(0); }
   S.events = 0; S.unsup = 0; S.viol = 0; S.winner = 2; S.turns = 0;
   // 開戦前: 戦法枠(固有→追加1→追加2) × 武将順。付与時スナップショットで参照
   if (R.order === 'command-first') { // 候補ルール: 指揮(cmd)の戦法を先に、次にそれ以外の開戦前戦法
@@ -318,6 +362,7 @@ function runBattle(ctx, seed, log) {
   let t = 1;
   for (; t <= R.maxTurns && !over(S); t++) {
     S.turns = t;
+    if (ctx.hasEvents) emit(S, ctx, 'turn-start', -1, -1, 0, 0, rng, log, t);
     // 行動順: 速度降順、同値はスロット順(仮定)
     let n = 0;
     for (let u = 0; u < 6; u++) if (S.troops[u] > 0) {
@@ -330,6 +375,8 @@ function runBattle(ctx, seed, log) {
       const tacs = U[u].tacs;
       if (hasState(S, u, A_STUN, t)) { S.prep[u * 3] = S.prep[u * 3 + 1] = S.prep[u * 3 + 2] = 0; if (log) log.push([t, u, -1, -1, 'stunned', -1, 0]); continue; }
       const silenced = hasState(S, u, A_SILENCE, t);
+      if (ctx.track) { S.didNormal[u] = 0; S.hitNormal[u] = 0; S.lastTgt[u] = -1; } // 行動ごとに通常攻撃の記録と「同一対象」を初期化(前ターンの対象を持ち越さない)
+      if (ctx.hasEvents && !over(S)) emit(S, ctx, 'before-action', u, -1, 0, 0, rng, log, t);
       if (ctx.hasTurn) for (let s = 0; s < 3 && !over(S); s++) { const tac = tacs[s]; if (tac.kind === K_TURN && rng() < tacRate(S, u, tac, t)) fire(S, ctx, u, tac, t, rng, log); } // 毎ターン行動前(候補)
       for (let s = 0; s < 3 && !over(S); s++) {
         const tac = tacs[s], k = u * 3 + s;
@@ -345,9 +392,10 @@ function runBattle(ctx, seed, log) {
       if (over(S)) break;
       if (!hasState(S, u, A_DISARM, t)) { // 通常攻撃
         if (pickTargets(S, u, 'e1', rng) === 1) {
-          const tg = S.tt[0]; S.lastTgt[u] = tg;
-          const L = (S.hasDodge && dodged(S, tg, t, rng)) ? 0 : applyDamage(S, R, u, tg, dmg(S, R, u, tg, 0, 1, rng, t));
+          const tg = S.tt[0]; const dg = S.hasDodge && dodged(S, tg, t, rng); if (ctx.track) { S.lastTgt[u] = tg; S.didNormal[u] = 1; S.hitNormal[u] = dg ? 0 : 1; }
+          const L = dg ? 0 : applyDamage(S, R, u, tg, dmg(S, R, u, tg, 0, 1, rng, t));
           if (log) log.push([t, u, -1, -1, 'atk', tg, L]);
+          if (ctx.hasEvents && !over(S)) { if (!dg && L > 0) emit(S, ctx, 'damage-taken', tg, u, L, 0, rng, log, t); emit(S, ctx, 'normal-done', u, tg, dg ? 0 : 1, 0, rng, log, t); }
         }
       }
       for (let s = 0; s < 3 && !over(S); s++) { // 追撃
@@ -357,6 +405,7 @@ function runBattle(ctx, seed, log) {
         if (silenced) continue;
         if (rng() < tacRate(S, u, tac, t)) { fire(S, ctx, u, tac, t, rng, log); S.cd[k] = tac.cd; }
       }
+      if (ctx.hasEvents && !over(S)) { emit(S, ctx, 'after-action', u, -1, 0, 0, rng, log, t); if (u === 0 || u === 3) emit(S, ctx, 'commander-action-end', u, -1, 0, 0, rng, log, t); }
     }
     // ターン終了: 休養型回復・負傷の経時変化
     for (let u = 0; u < 6; u++) {
@@ -369,6 +418,7 @@ function runBattle(ctx, seed, log) {
     if (S.hasDot) for (let u = 0; u < 6; u++) { // 継続ダメージ(候補): ターン終了時に付与時の値を与える
       for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_DOT && S.bExp[j] >= t && S.troops[u] > 0) { const L = applyDamage(S, R, S.bSrc[j], u, Math.min(S.bAmt[j], S.troops[u])); if (log && L) log.push([t, S.bSrc[j], -1, -1, 'dot', u, L]); }
     }
+    if (ctx.hasEvents && !over(S)) emit(S, ctx, 'turn-end', -1, -1, 0, 0, rng, log, t);
   }
   const a = S.troops[0] <= 0, b = S.troops[3] <= 0;
   S.winner = (a && b) ? 2 : a ? 1 : b ? 0 : 2;
@@ -671,7 +721,7 @@ function rulesFor(modelId, extra) { const m = MODEL_SETS[modelId]; if (!m) throw
 /* ---------- 公開 ---------- */
 const E = { ENGINE_VERSION, FIXTURE_VERSION, LEDGER, DEFAULT_RULES, makeRules, hash32, mulberry, now, makeFixture, prepare, runBattle, runTrials, runTrialsAsync,
   LEDGER_V2, MODEL_SETS, rulesFor, predictFloor, predictHeal, newAcc, mergeAcc, mkCtl, feasibility, canon, predictDamage, formulaStatus, extraTacticIds, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
-  _i: { dmg, effAttr, applyBuff, hasState, pct, A_ATK, A_DEF, A_INT, A_SPD, A_DEALT, A_TAKEN, A_REGEN, A_STUN, A_DODGE, A_DOT, K_PASSIVE, K_ACTIVE, K_PREP, K_PURSUIT, K_TURN } };
+  _i: { dmg, effAttr, applyBuff, hasState, pct, A_ATK, A_DEF, A_INT, A_SPD, A_DEALT, A_TAKEN, A_REGEN, A_STUN, A_DODGE, A_DOT, A_NEXT, A_DEALT_P, A_DEALT_S, A_TAKEN_P, A_TAKEN_S, K_PASSIVE, K_ACTIVE, K_PREP, K_PURSUIT, K_TURN } };
 G.ShinsenEngine = E;
 if (typeof module !== 'undefined' && module.exports) module.exports = E;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
@@ -938,6 +988,8 @@ function validateReport(r) {
     if (e.kind === 'strat') for (const k of ['int', 'dstInt']) if (!isNum(e[k])) err(`${w}: 計略は ${k} が必要`);
     if (![0, 1, 2, 3].includes(e.atkType) || ![0, 1, 2, 3].includes(e.dstType)) err(`${w}: atkType/dstType は兵種番号0〜3`);
     if (typeof e.clean !== 'boolean') err(`${w}: clean(バフ・デバフ・状態・不明要素なし)を true/false で明示`);
+    if ((e.kind === 'phys' || e.kind === 'strat') && !(isNum(e.coef) && e.coef > 0)) err(`${w}: 戦法ダメージ(${e.kind})には coef(ダメージ率の倍率)が必要です(欠落を1とみなしません)`);
+    if (!r.synthetic && e.statsEffective !== true) err(`${w}: statsEffective=true(能力値は戦闘時の実効値)の明示が必要です`);
     if (e.tactic != null) { // 戦法の記録(任意): レベル1〜10・画面表示の発動率・効果数値。第3工程で追加(省略可、既存の戦報はそのまま有効)
       const t = e.tactic;
       if (typeof t !== 'object' || !t.name) err(`${w}: tactic には name が必要`);
@@ -994,45 +1046,54 @@ function screenReports(reports) {
   });
   return out;
 }
-const groupOf = (r) => r.groupKey || ((r.sides || []).length ? JSON.stringify(r.sides.map(s => (s.units || []).map(u => u.name).sort())) : String(r.id));
-// 学習用/検証用の分割: 同じ編成(groupKey)の近似重複を別群に分けない
+const groupOf = (r) => r.groupKey || ((r.sides || []).length ? JSON.stringify(r.sides.map(s => (s.units || []).map(u => u.name).sort())) : null); // 編成群が不明なら null(idを編成群の代わりにしない)
+// 学習用/検証用の分割: 同じ編成(groupKey)の近似重複を別群に分けない(編成群が不明な戦報はidで振り分けるが、編成群の数には数えない)
 function splitReports(reports, validationRatio, seed) {
   const tr = [], va = [];
-  for (const r of reports) (E.hash32(seed || 1, [...groupOf(r)].reduce((h, c) => E.hash32(h, c.charCodeAt(0)), 7)) / 4294967296 < (validationRatio == null ? 0.3 : validationRatio) ? va : tr).push(r);
+  for (const r of reports) (E.hash32(seed || 1, [...(groupOf(r) || 'id:' + r.id)].reduce((h, c) => E.hash32(h, c.charCodeAt(0)), 7)) / 4294967296 < (validationRatio == null ? 0.3 : validationRatio) ? va : tr).push(r);
   return { train: tr, validation: va };
 }
+// 戦報の集合に対するモデルの統計。モデルの対象で有効なイベント(cleanで必須項目が揃う)を持つ戦報・確認済みの編成群だけを数える
 function statsFor(reports, m) {
-  const rules = E.makeRules(m.rules), a = agg(); let notClean = 0;
+  const rules = E.makeRules(m.rules), a = agg(), reps = new Set(), groups = new Set(); let notClean = 0, missingCoef = 0;
   for (const r of reports) for (const e of r.events || []) {
     if (!m.kinds.includes(e.kind)) continue;
     if (!e.clean) { notClean++; continue; }
-    const p = E.predictDamage({ atk: e.atk, def: e.def, int: e.int, dstInt: e.dstInt, troops: e.troops, srcType: e.atkType, dstType: e.dstType, kind: KINDS[e.kind], coef: e.coef == null ? 1 : e.coef }, rules);
-    add(a, p, e.value, e.kind + '|' + band(e.troops));
+    if (e.kind !== 'normal' && !(isNum(e.coef) && e.coef > 0)) { missingCoef++; continue; }
+    const p = E.predictDamage({ atk: e.atk, def: e.def, int: e.int, dstInt: e.dstInt, troops: e.troops, srcType: e.atkType, dstType: e.dstType, kind: KINDS[e.kind], coef: e.kind === 'normal' ? 1 : e.coef }, rules);
+    add(a, p, e.value, e.kind + '|' + band(e.troops)); reps.add(r); const g = groupOf(r); if (g) groups.add(g);
   }
-  return Object.assign({ notClean, byGroup: Object.fromEntries(Object.entries(a.by).map(([k, v]) => [k, fin(v)])) }, fin(a));
+  return Object.assign({ notClean, missingCoef, reportCount: reps.size, groupCount: groups.size, byGroup: Object.fromEntries(Object.entries(a.by).map(([k, v]) => [k, fin(v)])) }, fin(a));
 }
-/* 比較。式の検証(昇格判定)は 実戦報のみ・重複除外・検証群のみ で行い、合成戦報は selfTest(動作確認)として別に出す。
- * gate: 検証群で n>=30 かつ 独立した戦報>=5 かつ 編成群>=3 かつ 加重絶対誤差<=10% → 昇格を「提案」(確定は監督承認) */
-function compareEvents(reports, opts) {
-  opts = Object.assign({ gate: GATE, seed: 1 }, opts); const G_ = Object.assign({}, GATE, opts.gate);
-  const sc = screenReports(reports), real = sc.accepted, sp = splitReports(real, G_.validationRatio, opts.seed);
-  const synth = []; { const seenS = new Set(); for (const r of reports) if (isSyntheticOrigin(r) && (r.events || []).length) { const k = (r.id || '') + fingerprint(r); if (!seenS.has(k)) { seenS.add(k); synth.push(r); } } }
-  const out = { reports: reports.length, accepted: real.length, rejected: { synthetic: sc.synthetic.length, invalid: sc.invalid.length, duplicate: sc.duplicate.length }, rejectedDetail: { invalid: sc.invalid, duplicate: sc.duplicate },
-    independent: { reports: real.length, groups: new Set(real.map(groupOf)).size, validationReports: sp.validation.length, trainReports: sp.train.length }, models: {}, selfTest: {}, gate: G_ };
-  out.realReports = real.length; out.excluded = { notClean: 0 };
+const stratumOf = (r) => `${r.source.region}|${r.source.gameVersion}|${r.source.season}`;
+function evalStratum(real, synth, G_, opts) {
+  const sp = splitReports(real, G_.validationRatio, opts.seed), out = { independent: { reports: real.length, groups: new Set(real.map(groupOf).filter(Boolean)).size, validationReports: sp.validation.length, trainReports: sp.train.length }, models: {}, selfTest: {}, notClean: 0, missingCoef: 0 };
   for (const m of MODELS) {
-    const val = statsFor(sp.validation, m), all = statsFor(real, m), st = statsFor(synth, m);
-    if (m.id === 'A') out.excluded.notClean = all.notClean;
-    const vGroups = new Set(sp.validation.map(groupOf)).size;
-    let status;
+    const val = statsFor(sp.validation, m), all = statsFor(real, m), st = statsFor(synth, m); let status;
+    if (m.id === 'A') { out.notClean = all.notClean; out.missingCoef = all.missingCoef; }
     if (!real.length) status = synth.length ? '実戦報なし(合成戦報は動作確認のみ。検証済みへの昇格は不可)' : '戦報なし';
-    else if (!val.n) status = `検証群が空(独立した戦報${real.length}件・編成群${out.independent.groups}。検証群には全体の約${G_.validationRatio * 100}%が回ります)`;
-    else if (val.n < G_.minN || sp.validation.length < G_.minReports || vGroups < G_.minGroups) status = `標本不足(検証群: ${val.n}件/${sp.validation.length}戦報/${vGroups}編成群。必要: ${G_.minN}件・${G_.minReports}戦報・${G_.minGroups}編成群)`;
+    else if (!val.n) status = `検証群にこの式の対象となる有効イベントがありません(独立した戦報${real.length}件・編成群${out.independent.groups})`;
+    else if (val.n < G_.minN || val.reportCount < G_.minReports || val.groupCount < G_.minGroups) status = `標本不足(検証群の有効イベント: ${val.n}件/${val.reportCount}戦報/${val.groupCount}編成群。必要: ${G_.minN}件・${G_.minReports}戦報・${G_.minGroups}編成群)`;
     else status = val.wAbsErr <= G_.wAbsErr ? `ゲート通過(検証群の加重絶対誤差${(val.wAbsErr * 100).toFixed(1)}% ≤ ${G_.wAbsErr * 100}%)→検証済み昇格を提案(監督承認が必要)` : `ゲート未達(検証群${(val.wAbsErr * 100).toFixed(1)}% > ${G_.wAbsErr * 100}%)`;
-    out.models[m.id] = Object.assign({ label: m.label, ledger: m.ledger, nReal: val.n, nSynthetic: 0, status, overall: all, nValidation: val.n, validationReports: sp.validation.length, validationGroups: vGroups }, val);
-    out.models[m.id].proposeVerified = !!val.n && val.n >= G_.minN && sp.validation.length >= G_.minReports && vGroups >= G_.minGroups && val.wAbsErr != null && val.wAbsErr <= G_.wAbsErr;
+    out.models[m.id] = Object.assign({ label: m.label, ledger: m.ledger, nReal: val.n, nSynthetic: 0, status, overall: all, nValidation: val.n, validationReports: val.reportCount, validationGroups: val.groupCount }, val);
+    out.models[m.id].proposeVerified = !!val.n && val.n >= G_.minN && val.reportCount >= G_.minReports && val.groupCount >= G_.minGroups && val.wAbsErr != null && val.wAbsErr <= G_.wAbsErr;
     out.selfTest[m.id] = { label: m.label, n: st.n, wAbsErr: st.wAbsErr, bias: st.bias, mape: st.mape, note: '合成戦報の自己整合(動作確認)。昇格判定には使われません' };
   }
+  return out;
+}
+/* 比較。式の検証(昇格判定)は 実戦報のみ・重複除外・検証群のみ・地域/版/シーズンの層ごと で行い、合成戦報は selfTest(動作確認)として別に出す。
+ * gate: 検証群で 有効イベント30件以上・有効戦報5件以上・確認済み編成群3以上・加重絶対誤差10%以下 → 昇格を「提案」(確定は監督承認)。層が混在するときは合算で判定しない */
+function compareEvents(reports, opts) {
+  opts = Object.assign({ gate: GATE, seed: 1 }, opts); const G_ = Object.assign({}, GATE, opts.gate);
+  const sc = screenReports(reports), real = sc.accepted;
+  const synth = []; { const seenS = new Set(); for (const r of reports) if (isSyntheticOrigin(r) && (r.events || []).length) { const k = (r.id || '') + fingerprint(r); if (!seenS.has(k)) { seenS.add(k); synth.push(r); } } }
+  const by = {}; for (const r of real) (by[stratumOf(r)] = by[stratumOf(r)] || []).push(r);
+  const keys = Object.keys(by), strata = {}; for (const k of keys) strata[k] = evalStratum(by[k], [], G_, opts);
+  const one = keys.length === 1 ? strata[keys[0]] : null, base = one || evalStratum(real, synth, G_, opts);
+  if (one) { const st = evalStratum(real, synth, G_, opts); base.selfTest = st.selfTest; }
+  const out = { reports: reports.length, accepted: real.length, rejected: { synthetic: sc.synthetic.length, invalid: sc.invalid.length, duplicate: sc.duplicate.length }, rejectedDetail: { invalid: sc.invalid, duplicate: sc.duplicate }, independent: base.independent, models: base.models, selfTest: base.selfTest || evalStratum([], synth, G_, opts).selfTest, gate: G_, strata, strataCount: keys.length };
+  if (!one && keys.length > 1) for (const id of Object.keys(out.models)) { const m = out.models[id]; m.proposeVerified = false; m.status = `地域・版・シーズンが混在(${keys.length}層)のため合算では判定しません。層ごとの結果(strata)を確認してください`; }
+  out.realReports = real.length; out.excluded = { notClean: base.notClean, missingCoef: base.missingCoef };
   return out;
 }
 
@@ -1104,8 +1165,9 @@ function getLevel(c, lv) {
   if (!c) return { status: 'unknown', value: null, reason: 'パラメータが登録されていません' };
   if (c.conflict && c.conflict.unresolved !== false && (c.conflict.level == null || c.conflict.level === lv)) return { status: 'conflict', value: null, reason: '出典間の矛盾が未解決(候補: ' + c.conflict.candidates.map(x => x.value).join('/') + ')', conflict: c.conflict };
   const v = c.byLevel[lv];
-  if (typeof v === 'number') return { status: 'known', value: v, tier: c.tier, source: c.source };
-  if (typeof c.unlabeled === 'number') return { status: 'unlabeled', value: c.unlabeled, reason: 'レベルとの対応が未確認の掲載値', tier: c.tier, source: c.source };
+  if (typeof v === 'number') return { status: 'known', value: v, tier: c.tier, source: c.source, unit: c.unit };
+  if (typeof c.unlabeled === 'number') return { status: 'unlabeled', value: c.unlabeled, reason: 'レベルとの対応が未確認の掲載値', tier: c.tier, source: c.source, unit: c.unit };
+  if (c.missingInEarlier) return { status: 'unknown', value: null, reason: '旧版の出典にこの値が無い(未収録は実行不可。現行の値を流用しません)' };
   return { status: 'unknown', value: null, reason: `Lv${lv}の値は未掲載(補間しません。掲載レベル: ${knownLevels(c).join('/') || 'なし'})` };
 }
 function validateCell(c, w) {
@@ -1134,7 +1196,7 @@ function resolveTactic(t, sel) {
   for (const e of v.effects) {
     const params = {}; let bad = false;
     for (const name of Object.keys(e.params || {})) { const r = resolveParam(e, name, lv); params[name] = r; if (r.status === 'unknown' || r.status === 'conflict') { out.issues.push({ effect: e.id, kind: e.kind, param: name, status: r.status, reason: r.reason }); bad = true; } else if (r.status === 'unlabeled') out.issues.push({ effect: e.id, kind: e.kind, param: name, status: 'unlabeled', reason: r.reason, soft: true }); }
-    out.effects.push({ id: e.id, kind: e.kind, timing: e.timing, target: e.target, params, desc: e.desc, unresolved: e.unresolved || [], blocked: bad });
+    out.effects.push({ id: e.id, kind: e.kind, timing: e.timing, target: e.target, params, desc: e.desc, unresolved: e.unresolved || [], requires: e.requires || [], blocked: bad });
   }
   return out;
 }
@@ -1191,6 +1253,122 @@ const API = { LEVELS, PARAM_KINDS, TIERS, cell, knownLevels, getLevel, validateC
 G.ShinsenLevels = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
+</script><script>/* 第4工程: 武将特性・凸数。特性の差分資料(public-evidence-traits-0.1)を第2便のカタログに武将名で結合し、凸数に応じて有効な特性を研究モードの効果へコンパイルする。
+ *  ・すべて未検証。公開同梱しない(research用)。実戦報の実効能力値を入力した場合は再加算しない。
+ *  ・兵種ボーナスはマスターのtroopBonusと特性の両方に現れるため二重計上しない: 部隊の兵種レベルは「凸数で有効な特性」から計算し、troopBonusは整合の確認だけに使う。 */
+(function (G) {
+'use strict';
+const E = G.ShinsenEngine || require('./engine.js');
+const I = E._i;
+const TYPE = { '足軽': 0, '騎兵': 1, '弓兵': 2, '鉄砲': 3 };
+const DEFAULT_RANKS = { thresholds: [0, 1, 3, 5], max: 5, cumulative: true };
+
+function validateTraitsEvidence(ev) {
+  const errs = [];
+  if (!ev || ev.schemaVersion !== 'public-evidence-traits-0.1') errs.push('schemaVersion は "public-evidence-traits-0.1"');
+  if (ev && ev.meta && ev.meta.synthetic !== false) errs.push('meta.synthetic=false が必要');
+  if (ev && !Array.isArray(ev.generals)) errs.push('generals は配列');
+  return { ok: !errs.length, errors: errs };
+}
+// 凸数(0〜max)で有効な特性: rank(解放凸数)が凸数以下の特性が累積して有効(資料の候補規則)
+function activeTraits(traits, rankUp, rules) {
+  rules = rules || DEFAULT_RANKS;
+  if (!Number.isInteger(rankUp) || rankUp < 0 || rankUp > rules.max) throw new Error(`凸数は0〜${rules.max}の整数: ${rankUp}`);
+  return traits.filter(t => t.rank <= rankUp);
+}
+// 取り込み: 武将名で結合。結合できない武将は一覧に出し、黙って捨てない。資料の項目は保持(値の欠落はnullのまま)
+function attachTraits(catalog, ev, opts) {
+  const v = validateTraitsEvidence(ev); if (!v.ok) throw new Error('特性資料の形式エラー: ' + v.errors.join(' / '));
+  const log = { joined: [], unmatched: [], conflicts: [], kinds: {}, troopBonusChecks: [] };
+  for (const g of ev.generals) {
+    const cg = catalog.generals.find(x => x.name === g.name); if (!cg) { log.unmatched.push(g.name); continue; }
+    cg.traitData = { traits: g.traits.map(t => Object.assign({}, t)), rankRules: g.rankUpRulesCandidate ? { thresholds: g.rankUpRulesCandidate.unlockThresholds, max: g.rankUpRulesCandidate.max, cumulative: g.rankUpRulesCandidate.cumulative !== false } : DEFAULT_RANKS, source: g.source, sourceUpdated: g.sourceUpdated, tier: 'unverified', verified: false };
+    cg.traits = g.traits.map(t => t.name); cg.rankUps = cg.traitData.rankRules; // 「未収集」から「資料あり(未検証)」へ
+    for (const t of g.traits) log.kinds[t.kind] = (log.kinds[t.kind] || 0) + 1;
+    log.joined.push(g.name); const ck = checkTroopBonus(cg); log.troopBonusChecks.push(ck);
+    if (!ck.consistent) (catalog.traitConflicts = catalog.traitConflicts || []).push({ id: 'troopbonus-' + cg.id, topic: cg.name + ' 兵種ボーナス', param: 'troopBonus', level: null, candidates: [{ value: JSON.stringify(ck.masterTroopBonus), source: cg.source }, { value: JSON.stringify(ck.traitLevels), source: cg.traitData.source }], status: 'open', blocking: false, resolution: 'pending', note: 'マスターの兵種ボーナスと特性(最大凸)の兵種レベルが一致しない。研究モードは特性側のみ使用(二重計上しない)。出典の照合が必要' });
+  }
+  for (const c of ev.conflicts || []) {
+    log.conflicts.push(c); const tac = c.field === 'outerActivationPct' && catalog.tactics.find(x => x.name === c.target); // 戦法の外側発動率の出典間矛盾: 戦法に記録(研究では既存値で比較できるが、近似として明示し推薦には使えない)
+    if (tac) tac.outerConflict = c.candidates.map(x => ({ value: x.value, source: x.source }));
+  }
+  catalog.traitConflicts = (catalog.traitConflicts || []).concat((ev.conflicts || []).map(c => ({ id: c.id, topic: c.target, param: c.field, level: null, candidates: c.candidates.map(x => ({ value: x.value, source: x.source })), status: 'open', blocking: true, resolution: c.decision || 'pending', note: '解消されるまで推薦に使用不可。研究では比較可' })));
+  catalog.rankAndLevelRules = ev.rankAndLevelRules || [];
+  catalog.conflicts = (catalog.conflicts || []).concat(catalog.traitConflicts);
+  return log;
+}
+// 兵種ボーナスの二重計上防止: 最大凸で有効な特性の兵種レベル合計と、マスターのtroopBonusを突き合わせる(整合の確認のみ。計算には特性側だけを使う)
+function checkTroopBonus(cg) {
+  const maxRank = cg.traitData.rankRules.max, sum = {};
+  for (const t of activeTraits(cg.traitData.traits, maxRank, cg.traitData.rankRules)) if (t.kind === 'troop_level') for (const ty of t.params.types) sum[ty] = (sum[ty] || 0) + t.params.levels;
+  const master = cg.aptitude || {}, diffs = [];
+  for (const ty of Object.keys(master)) if ((sum[ty] || 0) !== master[ty]) diffs.push(`${ty}: マスター${master[ty]} / 特性(最大凸)${sum[ty] || 0}`);
+  return { general: cg.name, traitLevels: sum, masterTroopBonus: master, consistent: !diffs.length, diffs, note: '計算には特性(凸数で有効なもの)だけを使い、マスターのtroopBonusは二重に加えない' };
+}
+// 配分点(候補規則): Lv10ごとに10点+凸ごとに10点(+特性による追加)、通常の上限100(特性による追加点は上限の例外かが未確認のため別枠で表示)
+function allocationPoints(level, rankUp, activeList, rules) {
+  rules = Object.assign({ perTen: 10, perRank: 10, cap: 100 }, rules);
+  const base = Math.floor(level / 10) * rules.perTen + rankUp * rules.perRank; let extra = 0;
+  for (const t of activeList) if (t.kind === 'allocation_points') extra += Math.floor(level / t.params.levelInterval) * t.params.extraPoints; // 凸解放時の既存レベルへの遡及は未確認(遡及するものとして計算)
+  return { base, cappedBase: Math.min(base, rules.cap), extra, total: Math.min(base, rules.cap) + extra, assumptions: ['配分点の規則は未検証', ...(extra ? ['追加点は上限100の外側に加算(上限の例外かは未確認)', '凸解放時に既存レベルへ遡及するものとして計算'] : [])] };
+}
+
+/* ---------- 特性のコンパイル ---------- */
+const FIELD = { '与ダメージ': I.A_DEALT, '兵刃与ダメージ': I.A_DEALT_P, '計略与ダメージ': I.A_DEALT_S, '被ダメージ': I.A_TAKEN, '兵刃被ダメージ': I.A_TAKEN_P, '計略被ダメージ': I.A_TAKEN_S };
+const STAT = { '武勇': I.A_ATK, '統率': I.A_DEF, '知略': I.A_INT, '速度': I.A_SPD };
+const TRAIT_UNSUPPORTED = { map_morale: '戦闘外(マップ・士気)の効果。戦闘計算の対象外', faction_change: '勢力の変更(編成・施設連携の判定が未実装)', loss_mitigation: '効果量が未掲載', normal_attack_target_weight: '数値と対象抽選式が未掲載', enable_comrade_commander_skill: '大将技の有効化規則が未確認(自身を含むか・同値・参照順)', first_normal_debuff: '初回の範囲・持続が未確認', periodic_stat: '会心状態に依存する倍率が未確認', control_immunity_chance: '制御効果と装備特技の数が未実装', overheal_stat: '超過回復の判定とメイン属性の定義が未確認', on_first_strat_stat: '付与量の単位(実数か%か)が出典間で矛盾', allocation_points: '配分(戦闘外の能力値の割り当て)に関する特性' };
+// 1つの特性 → {fx(開戦前), reacts, notes} | {reason}
+function compileTrait(t, ctx) {
+  const P = t.params || {};
+  switch (t.kind) {
+    case 'pct_mod': {
+      if (typeof P.pct !== 'number') return { reason: '効果量(pct)が未掲載' };
+      const tg = P.target === '自軍全体' ? 'aAll' : P.target === '自身' ? 'self' : null; if (!tg) return { reason: `対象「${P.target}」は未対応` };
+      if (STAT[P.field] != null) return { fx: [{ t: 'statpct', tg, a: STAT[P.field], v: P.pct / 100, turns: 99 }], assume: '能力値の%補正は戦闘開始時の基礎値に対して固定(適用順・係数合成は未確認)' };
+      if (FIELD[P.field] != null) return { fx: [{ t: 'buff', tg, a: FIELD[P.field], v: P.pct / 100, turns: 99 }], assume: 'ダメージ補正は他の補正と別係数で乗算(適用順・係数合成は未確認)' };
+      return { reason: `補正の対象「${P.field}」はエンジン未対応(奇策/会心などの敏感な項目は別途)` };
+    }
+    case 'troop_level': { // 部隊の兵種レベル: 部隊の兵種に当てはまる場合のみ。能力値(武勇/知略/統率/速度)へ1レベルごと2%(候補規則)
+      if (!(P.levels > 0)) return { reason: 'レベル数が未掲載' };
+      if (!P.types.some(ty => TYPE[ty] === ctx.teamType)) return { fx: [], notes: `部隊の兵種と一致しないため効果なし(${P.types.join('/')})`, inactive: true };
+      return { fx: [0, 1, 2, 3].map(a => ({ t: 'statpct', tg: 'aAll', a, v: P.levels * ctx.troopLevelPct / 100, turns: 99 })), assume: `兵種レベル1につき能力値+${ctx.troopLevelPct}%(候補規則)。他特性・装備・施設との合算上限は未確認(上限10を超える場合は未反映)` };
+    }
+    case 'heal_reactive_troop_loss': { // 自身の回復時に敵単体へ損失(実回復量の割合・自軍兵力の割合で上限)
+      if (typeof P.lossPerHealPct !== 'number' || typeof P.capOwnTroopsPct !== 'number') return { reason: '効果量が未掲載' };
+      return { reacts: [{ ev: 'heal-executed', scope: 'self', fx: [{ t: 'loss', tg: 'e1', of: 'heal', pct: P.lossPerHealPct / 100, capOwn: P.capOwnTroopsPct / 100 }] }], assume: '回復量は実回復量(上限か実回復かは未確認)。対象は無作為の敵単体。損失の負傷配分は通常のダメージと同じ' };
+    }
+    case 'troop_loss_threshold': { // 自身の行動後、各敵武将の兵力が閾値未満になったとき(初回のみ)最大兵力の0〜max%を失う
+      if (typeof P.thresholdPct !== 'number' || typeof P.lossPctMax !== 'number') return { reason: '効果量が未掲載' };
+      const th = P.thresholdPct / 100, mx = P.lossPctMax / 100;
+      return { reacts: [{ ev: 'after-action', scope: 'self', fx: [{ t: 'threshold-loss', tg: 'e3', th, mx }] }], assume: '損失は最大兵力の0〜max%の一様乱数(分布・参照兵力は未確認)。初回のみ', needsThresholdFx: true };
+    }
+    case 'next_damage_reduction': { // 自軍の武将が通常攻撃した後、確率でその武将の「次の被ダメージ」を軽減
+      if (typeof P.chancePct !== 'number' || typeof P.nextDamageTakenPct !== 'number') return { reason: '効果量が未掲載' };
+      return { reacts: [{ ev: 'normal-done', scope: 'side', chance: P.chancePct / 100, fx: [{ t: 'next', tg: 'evA', v: P.nextDamageTakenPct / 100, turns: 99 }] }], assume: '付与は通常攻撃した本人に対して。持続期限は消費されるか戦闘終了まで(期限は未確認)' };
+    }
+    default: return { reason: TRAIT_UNSUPPORTED[t.kind] || `特性種別 ${t.kind} は未対応` };
+  }
+}
+function compileTraits(g, rank, opts) {
+  opts = Object.assign({ teamType: 0, partial: true, troopLevelPct: 2 }, opts); const td = g.traitData; const fx = [], reacts = [], assumptions = new Set(), summary = { rank, active: [], inactive: [], excluded: [] };
+  const act = activeTraits(td.traits, rank, td.rankRules);
+  for (const t of td.traits) if (!act.includes(t)) summary.inactive.push({ rank: t.rank, name: t.name, reason: `凸数${rank}では未解放(解放: ${t.rank}凸以上)` });
+  for (const t of act) {
+    const nm = { rank: t.rank, name: t.name, kind: t.kind };
+    if (t.kind === 'allocation_points' || t.kind === 'map_morale') { (summary.nonBattle = summary.nonBattle || []).push(Object.assign(nm, { note: t.kind === 'map_morale' ? '戦闘外(マップ・士気)の効果。戦闘計算に入れない' : '配分点の追加(ビルドの配分点で別途計算)' })); continue; }
+    const r = compileTrait(t, opts);
+    if (r.reason) { summary.excluded.push(Object.assign(nm, { reason: r.reason })); continue; }
+    if (!opts.partial && (t.unresolved || []).length && ['pct_mod', 'troop_level'].indexOf(t.kind) < 0) { summary.excluded.push(Object.assign(nm, { reason: '厳格モード: 未解決の事項を含むため除外 → ' + t.unresolved.join(' / ') })); continue; }
+    if (r.inactive) { summary.inactive.push(Object.assign(nm, { reason: r.notes })); continue; }
+    fx.push(...(r.fx || [])); reacts.push(...(r.reacts || [])); if (r.assume) assumptions.add(`特性「${t.name}」: ` + r.assume); summary.active.push(nm);
+    for (const u of t.unresolved || []) assumptions.add(`特性「${t.name}」の未解決事項: ${u}`);
+  }
+  return { fx, reacts, assumptions: [...assumptions], summary };
+}
+const API = { DEFAULT_RANKS, validateTraitsEvidence, activeTraits, attachTraits, checkTroopBonus, allocationPoints, compileTrait, compileTraits, TRAIT_UNSUPPORTED };
+G.ShinsenTraits = API;
+if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
 </script><script>/* 第3工程: 研究用カタログ(catalog-0.1)。第2便のような研究用資料を、型付きイベント・レベル表・版・矛盾つきで取り込み、
  * 「研究モード」でだけ計算に使えるようにコンパイルする。
  *  ・研究モードは承認済みの推薦モードではない。結果は未検証の仮定に依存し、画面・結果に常に明記する。
@@ -1201,6 +1379,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API;
 const E = G.ShinsenEngine || require('./engine.js');
 const L = G.ShinsenLevels || require('./levels.js');
 const S2 = G.ShinsenSearch2 || require('./search2.js');
+const TR = G.ShinsenTraits || (typeof module !== 'undefined' ? require('./traits.js') : null);
 const SCHEMA = 'catalog-0.1';
 const I = E._i;
 const PARAM_BASES = { rate: 1, healRate: 1, chance: 1, allChance: 1, chanceAdd: 1, chanceAddIfCriticalThisTurn: 1, value: 1, decrease: 1, amount: 1, grant: 1 };
@@ -1234,22 +1413,26 @@ function normTarget(raw, eff) {
   if (/^自軍$/.test(text)) return Object.assign(o, { side: 'ally' }, raw.defaultCount ? { count: raw.defaultCount, defaultCount: true } : rng ? { range: rng } : {});
   if (/^友軍$/.test(text)) return Object.assign(o, { side: 'ally' }, cnt ? { count: cnt } : {});
   if (/^自身$/.test(text)) return Object.assign(o, { side: 'self', count: 1 });
+  if (/^攻撃者$/.test(text)) return Object.assign(o, { side: 'attacker', count: 1 });
   if (/^(同一|同じ対象)$/.test(text)) return Object.assign(o, { side: 'same' });
   if (/初撃の対象/.test(text)) return Object.assign(o, { side: 'firstHit' });
   return Object.assign(o, { side: 'other' });
 }
+const PREBATTLE_KINDS = new Set(['buff', 'rest', 'dodge', 'critical', 'pct_mod']); // 開戦前に付与される効果(時点の記載が無くても開戦前と確実に言える種別)
 function normTiming(raw, tac) {
-  const w = String(raw.when || '');
+  const w = Array.isArray(raw.when) ? raw.when.join('/') : String(raw.when || '');
   if (tac.kind === 'active') return 'active';
   if (raw.kind === 'cycle') return 'cycle';
   if (REACTIVE.has(raw.kind) || /^on_/.test(raw.kind)) return 'reactive';
+  if (raw.trigger) return 'conditional';
+  if (/大将行動終了/.test(w)) return 'after-commander-action';
   if (/行動前/.test(w)) return 'before-action';
-  if (/毎ターン/.test(w)) return 'turn-start';
   if (/通常攻撃後/.test(w)) return 'after-normal';
   if (/行動後/.test(w)) return 'after-action';
-  if (raw.kind === 'conditional_periodic_heal' || raw.trigger) return 'conditional';
+  if (/^毎ターン$/.test(w)) return 'turn-start';
+  if (w) return 'unknown'; // 認識できない時点の表記は開戦前にしない(誤発動の防止)
   if (tac.kind === 'assault') return 'after-normal';
-  return 'prebattle';
+  return PREBATTLE_KINDS.has(raw.kind) ? 'prebattle' : 'unknown';
 }
 function normEffect(raw, idx, tac, src) {
   const e = { id: 'e' + (idx + 1), kind: raw.kind, timing: normTiming(raw, tac), target: normTarget(raw), params: {}, desc: {}, unresolved: [] };
@@ -1259,8 +1442,10 @@ function normEffect(raw, idx, tac, src) {
     if (pf) {
       const name = paramName(pf, raw.kind), c = e.params[name] || (e.params[name] = L.cell({}, { source: src.source, sourceUpdated: src.sourceUpdated }));
       if (pf.level == null) c.unlabeled = v; else c.byLevel[pf.level] = v;
+      if (/Pct(Lv\d+)?$/.test(k.replace(/^commander/, ''))) c.unit = 'pct'; // 単位が明記された値のみ。明記が無い値の単位は未確認
     } else e.desc[k] = v;
   }
+  const sc = raw.scaling; if (raw.resetAccumulation || (Array.isArray(sc) && sc.includes('蓄積回復'))) e.requires = ['heal_accumulate']; if (raw.kind === 'at_max_stack') e.requires = ['on_ally_normal_attack_received']; // 他の効果に依存する効果
   return e;
 }
 function applyConflict(t, vc) { // 例: field='effects[0].rateLv10'
@@ -1270,11 +1455,12 @@ function applyConflict(t, vc) { // 例: field='effects[0].rateLv10'
   if (pf.level != null) c.byLevel[pf.level] = null;
   c.conflict = { candidates: vc.candidates.map(x => ({ value: x.value, source: x.source, sourceUpdated: x.sourceUpdated })), resolution: vc.resolution, level: pf.level, unresolved: true }; return true;
 }
-function applyEarlier(cur, earlier) { // 調整前の版: 現行の効果をコピーし、旧値で上書き。対応づけできないキーは earlierNotes に保持
-  const ver = { label: '調整前(掲載された旧版)', appliedDate: null, status: 'earlier', effects: JSON.parse(JSON.stringify(cur.effects)), earlierNotes: {} };
+function applyEarlier(cur, earlier) { // 旧版: 効果の骨格(種別・対象・時点)は現行を参照するが、値は出典に書かれたものだけ。書かれていない値はnull(未収録=実行不可)
+  const ver = { label: '調整前(掲載された旧版)', appliedDate: null, status: 'earlier', structureFromCurrent: true, effects: JSON.parse(JSON.stringify(cur.effects)), earlierNotes: {}, complete: false };
+  for (const e of ver.effects) for (const c of Object.values(e.params)) { for (const k of Object.keys(c.byLevel)) c.byLevel[k] = null; delete c.unlabeled; delete c.conflict; c.missingInEarlier = true; }
   for (const [k, v] of Object.entries(earlier)) {
     const pf = typeof v === 'number' || v === null ? parseField(k) : null; let done = false;
-    if (pf) for (const e of ver.effects) { const name = paramName(pf, e.kind); if (e.params[name]) { if (pf.level != null) e.params[name].byLevel[pf.level] = v; else e.params[name].unlabeled = v; done = true; break; } }
+    if (pf) for (const e of ver.effects) { const name = paramName(pf, e.kind); if (e.params[name]) { if (pf.level != null) e.params[name].byLevel[pf.level] = v; else e.params[name].unlabeled = v; e.params[name].earlierSourced = true; done = true; break; } }
     if (!done) ver.earlierNotes[k] = v;
   }
   return ver;
@@ -1314,22 +1500,34 @@ function importEvidence2(ev, opts) {
 
 /* ---------- 研究モードのコンパイル ---------- */
 const UNSUPPORTED = { cycle: '周期的に切り替わる効果(処理規則が未確認)', flag_wind: '状態の切り替え効果(処理規則が未確認)', flag_forest: '状態の切り替え効果(処理規則が未確認)', flag_fire: '状態の切り替え効果(処理規則が未確認)', flag_mountain: '状態の切り替え効果(処理規則が未確認)',
-  conditional_periodic_heal: '条件成立後に毎ターン発動する効果(判定時点が未確認・未実装)', commander_override: '大将時に効果を置き換える規則(未実装・条件が未確認)', on_ally_normal_attack_received: '被弾時の反応型イベント(未実装)', at_max_stack: '層が最大のときの効果(反応型・層管理が未実装)', commander: '大将への攻撃時の反応型効果(未実装)',
-  counter_on_normal_hit: '反撃(反応型・連鎖可否が未確認)', lifesteal_grant: '吸収の付与(層管理・回復順が未確認)', critical_magic_stack: '確率に依存して積み上がる効果(関数・合成が未確認)', critical: '会心(エンジン未実装)', delayed_debuff: '遅延デバフ(対象保持が未確認)', stat_steal: '能力吸収(丸め・対象変更が未確認)', confuse: '混乱(エンジン未実装)', heal_accumulate: '蓄積回復(数式が未確認)', attribute_debuff: '属性低下(可変対象数・属性依存式が未確認)' };
+  commander_override: '大将時に効果を置き換える規則(未実装・条件が未確認)', on_ally_normal_attack_received: '被弾時の反応型イベント(未実装)', at_max_stack: '層が最大のときの効果(反応型・層管理が未実装)', commander: '大将への攻撃時の反応型効果(未実装)',
+  lifesteal_grant: '吸収の付与(層管理・回復順が未確認)', critical_magic_stack: '確率に依存して積み上がる効果(関数・合成が未確認)', critical: '会心(エンジン未実装)', delayed_debuff: '遅延デバフ(対象保持が未確認)', stat_steal: '能力吸収(丸め・対象変更が未確認)', confuse: '混乱(エンジン未実装)', heal_accumulate: '蓄積回復(数式が未確認)', attribute_debuff: '属性低下(可変対象数・属性依存式が未確認)' };
+const mkCtx = (sel) => { const A = new Set(), X = new Set(); return { rangePick: sel.rangePick || null, assume: (s) => A.add(s), approx: (s) => { A.add(s); X.add(s); }, A, X }; };
 const NEED = (re, names, ctx) => { // 必要なパラメータの解決状態を確認。未掲載/矛盾なら理由を返す
   for (const n of names) { const p = re.params[n]; if (!p) return `パラメータ ${n} が登録されていません`; if (p.status === 'unknown' || p.status === 'conflict') return p.reason; if (p.status === 'unlabeled') ctx.assume(`${n}: レベルとの対応が未確認の掲載値(${p.value})をそのまま使用`); }
   return null;
 };
 function tgOf(target, ctx) {
   const T = target || {}; let c = T.count;
-  if (T.range && c == null) { if (T.range[0] === T.range[1]) c = T.range[0]; else if (ctx.rangePick) { c = ctx.rangePick === 'max' ? T.range[1] : T.range[0]; ctx.assume(`対象数の範囲(${T.range[0]}〜${T.range[1]})を${ctx.rangePick === 'max' ? '最大' : '最小'}で固定(抽選規則は未確認)`); } else return { reason: `対象数が範囲(${T.range[0]}〜${T.range[1]})で抽選規則が未確認` }; }
+  if (T.range && c == null) { if (T.range[0] === T.range[1]) c = T.range[0]; else if (ctx.rangePick) { c = ctx.rangePick === 'max' ? T.range[1] : T.range[0]; ctx.approx(`対象数の範囲(${T.range[0]}〜${T.range[1]})を${ctx.rangePick === 'max' ? '最大' : '最小'}で固定(抽選規則は未確認)`); } else return { reason: `対象数が範囲(${T.range[0]}〜${T.range[1]})で抽選規則が未確認` }; }
   if (T.side === 'enemy') return c === 'all' || c === 3 ? { tg: 'e3' } : c === 1 ? { tg: 'e1' } : c === 2 ? { tg: 'e2' } : { reason: `敵の対象指定「${T.text}」を解釈できません` };
   if (T.side === 'ally') { if (T.defaultCount) ctx.assume('対象の選択規則(自軍2名の抽選)は未確認。無作為2名として扱う'); return c === 'all' || c === 3 ? { tg: 'aAll' } : c === 2 ? { tg: 'a2' } : c === 1 ? { tg: 'a1' } : { reason: `味方の対象指定「${T.text}」を解釈できません` }; }
   if (T.side === 'self') return { tg: 'self' };
   if (T.side === 'same') { ctx.assume('「同一対象」は直前の通常攻撃の対象として扱う(同一対象保持の規則は未確認)'); return { tg: 'same' }; }
-  return { reason: `対象「${T.text}」は未対応(${T.side === 'firstHit' ? '初撃の対象の保持が未確認' : '解釈不能'})` };
+  if (T.side === 'firstHit') { ctx.assume('「初撃の対象」は同じ発動の最初の効果の最初の対象として扱う(保持の規則は未確認)'); return { tg: 'set:first', needsSet: 'first' }; }
+  if (T.side === 'attacker') return { tg: 'evB' };
+  return { reason: `対象「${T.text}」は未対応` };
 }
 const num = (re, n) => re.params[n] ? re.params[n].value : null;
+function dmgFx(re, ctx, t) {
+  const bad = NEED(re, ['damageRate:rate'], ctx); if (bad) return { reason: bad }; const g = tgOf(re.target, ctx); if (g.reason) return g;
+  const fx = { t, tg: g.tg, c: num(re, 'damageRate:rate') / 100 }, cc = re.params['commander.damageRate:rate'];
+  if (cc && (cc.status === 'unknown' || cc.status === 'conflict')) return { reason: `大将時の倍率: ${cc.reason}` }; // 大将技の値が無いまま通常値で代用しない
+  if (cc && cc.status === 'known') fx.cc = cc.value / 100;
+  let hits = 1, hr = re.desc.hitsRange; if (hr) { if (hr[0] === hr[1]) hits = hr[0]; else if (ctx.rangePick) { hits = ctx.rangePick === 'max' ? hr[1] : hr[0]; ctx.approx(`攻撃回数の範囲(${hr[0]}〜${hr[1]})を${ctx.rangePick === 'max' ? '最大' : '最小'}で固定(抽選規則は未確認)`); } else return { reason: `攻撃回数が範囲(${hr[0]}〜${hr[1]})で抽選規則が未確認` }; }
+  if (re.desc.chanceScaling) ctx.approx(`発動確率の属性(${re.desc.chanceScaling})への依存関数は未反映(掲載値を固定)`);
+  return { fx: Array.from({ length: hits }, () => Object.assign({}, fx)), needsSet: g.needsSet };
+}
 const HANDLERS = {
   phys(re, ctx) { return dmgFx(re, ctx, 'phys'); }, strat(re, ctx) { return dmgFx(re, ctx, 'strat'); },
   heal(re, ctx) { const bad = NEED(re, ['healRate:rate'], ctx); if (bad) return { reason: bad }; const g = tgOf(re.target, ctx); if (g.reason) return g; return { fx: [{ t: 'heal', tg: g.tg, c: num(re, 'healRate:rate') / 100 }] }; },
@@ -1338,100 +1536,153 @@ const HANDLERS = {
     ctx.assume('全体回復の確率(allChance)は「2名の回復」の置換として扱う(置換か追加かは未確認)');
     return { fx: [{ t: 'heal', tg: g.tg, c: num(re, 'healRate:rate') / 100, allp: num(re, 'innerChance:allChance') / 100 }] };
   },
+  conditional_periodic_heal(re, ctx) { // 敵総兵力が初めて閾値を下回った後、毎ターン自身の行動時に回復
+    const bad = NEED(re, ['healRate:rate'], ctx); if (bad) return { reason: bad }; const th = re.desc.trigger && String(re.desc.trigger).match(/(\d+)%/); if (!th) return { reason: '条件の閾値が読み取れません' };
+    ctx.approx('回復の属性(統率/知略の切替)は反映せず知略で計算(大将時の置換規則は未確認)'); ctx.assume(`条件はターン終了時に「敵部隊の総兵力が最大の${th[1]}%未満」を初めて満たした時点で成立(判定時点は未確認)`);
+    const pct = +th[1] / 100;
+    return { reacts: [{ ev: 'turn-end', once: true, cond: (S, u) => { const o = u < 3 ? 3 : 0; return (S.troops[o] + S.troops[o + 1] + S.troops[o + 2]) / (S.t0[o] + S.t0[o + 1] + S.t0[o + 2]) < pct; }, fx: [{ t: 'flag', tg: 'self' }] },
+      { ev: 'before-action', scope: 'self', needFlag: true, fx: [{ t: 'heal', tg: 'self', c: num(re, 'healRate:rate') / 100 }] }] };
+  },
+  counter_on_normal_hit(re, ctx) {
+    const bad = NEED(re, ['innerChance:chance', 'damageRate:rate'], ctx); if (bad) return { reason: bad }; const g = tgOf(re.target, ctx); if (g.reason) return g;
+    ctx.approx('反撃は通常攻撃の追加効果・突撃を発動しない(未確認)。反撃への反撃は起きない'); const ch = num(re, 'innerChance:chance') / 100;
+    return { reacts: [{ ev: 'damage-taken', scope: 'self', kindOnly: 0, chance: ch, fx: [{ t: 'phys', tg: g.tg, c: num(re, 'damageRate:rate') / 100 }] }], ownChance: true };
+  },
   rest(re, ctx) {
     const bad = NEED(re, ['healRate:rate'], ctx); if (bad) return { reason: bad }; const d = re.desc; if (!(d.durationTurns >= 1)) return { reason: '継続ターンが未登録' };
     ctx.assume('休養の回復量は付与時(開戦前)の値で固定(参照時点は候補)'); return { fx: [{ t: 'rest', tg: 'aAll', c: num(re, 'healRate:rate') / 100, turns: d.durationTurns, from: d.startTurn || 0 }] };
   },
   dodge(re, ctx) { const bad = NEED(re, ['innerChance:chance'], ctx); if (bad) return { reason: bad }; const turns = Math.max(...(re.desc.turns || [1])); ctx.assume('回避はすべてのダメージイベントに適用(個別イベント単位は未確認)'); return { fx: [{ t: 'buff', tg: 'aAll', a: I.A_DODGE, v: num(re, 'innerChance:chance') / 100, turns }] }; },
   buff(re, ctx) {
-    if (re.desc.stat !== '与ダメージ') return { reason: `能力「${re.desc.stat}」の付与は未対応` }; const bad = NEED(re, ['attrMod:value'], ctx); if (bad) return { reason: bad }; const g = tgOf(re.target, ctx); if (g.reason) return g;
-    ctx.assume(`付与量は属性(${re.desc.scaling || '不明'})による変動を反映せず、掲載値を固定で使用`); return { fx: [{ t: 'buff', tg: g.tg, a: I.A_DEALT, v: num(re, 'attrMod:value') / 100, turns: 99 }] };
+    if (re.desc.stat !== '与ダメージ') return { reason: `能力「${re.desc.stat}」の付与は未対応` }; const bad = NEED(re, ['attrMod:value'], ctx); if (bad) return { reason: bad };
+    if (re.params['attrMod:value'].unit !== 'pct' && re.params['attrMod:value'].unit !== undefined && false) return { reason: '単位が未確認' };
+    const cell = re.params['attrMod:value']; if (cell.unit !== 'pct') return { reason: '付与量の単位(%か実数か)が未確認' };
+    const g = tgOf(re.target, ctx); if (g.reason) return g;
+    ctx.approx(`付与量は属性(${re.desc.scaling || '不明'})による変動を反映せず、掲載値を固定で使用`); return { fx: [{ t: 'buff', tg: g.tg, a: I.A_DEALT, v: num(re, 'attrMod:value') / 100, turns: 99 }] };
   },
   continuous(re, ctx) {
     const bad = NEED(re, ['damageRate:rate'], ctx); if (bad) return { reason: bad }; const g = tgOf(re.target, ctx); if (g.reason) return g; if (!(re.desc.durationTurns >= 1)) return { reason: '継続ターンが未登録' };
     ctx.assume('継続ダメージは付与時の値を固定し、ターン終了時に与える(tick時点・重複・解除順は未確認)');
-    return { fx: [{ t: 'dot', tg: g.tg, c: num(re, 'damageRate:rate') / 100, turns: re.desc.durationTurns, dk: re.desc.attribute === '武勇' ? 'phys' : 'strat' }] };
+    return { fx: [{ t: 'dot', tg: g.tg, c: num(re, 'damageRate:rate') / 100, turns: re.desc.durationTurns, dk: re.desc.attribute === '武勇' ? 'phys' : 'strat' }], needsSet: g.needsSet };
   },
 };
-function dmgFx(re, ctx, t) {
-  const bad = NEED(re, ['damageRate:rate'], ctx); if (bad) return { reason: bad }; const g = tgOf(re.target, ctx); if (g.reason) return g;
-  const fx = { t, tg: g.tg, c: num(re, 'damageRate:rate') / 100 }, cc = re.params['commander.damageRate:rate']; if (cc && cc.status === 'known') fx.cc = cc.value / 100;
-  let hits = 1, hr = re.desc.hitsRange; if (hr) { if (hr[0] === hr[1]) hits = hr[0]; else if (ctx.rangePick) { hits = ctx.rangePick === 'max' ? hr[1] : hr[0]; ctx.assume(`攻撃回数の範囲(${hr[0]}〜${hr[1]})を${ctx.rangePick === 'max' ? '最大' : '最小'}で固定(抽選規則は未確認)`); } else return { reason: `攻撃回数が範囲(${hr[0]}〜${hr[1]})で抽選規則が未確認` }; }
-  if (re.desc.chanceScaling) ctx.assume(`発動確率の属性(${re.desc.chanceScaling})依存は未反映(掲載値を固定)`);
-  return { fx: Array.from({ length: hits }, () => Object.assign({}, fx)) };
-}
-const TIMING_KIND = { active: null, prebattle: 0, 'before-action': 4, 'turn-start': 4, 'after-action': 3, 'after-normal': 3 };
+const REACT = { 'before-action': { ev: 'before-action', scope: 'self' }, 'turn-start': { ev: 'turn-start' }, 'after-action': { ev: 'after-action', scope: 'self' }, 'after-normal': { ev: 'normal-done', scope: 'self', requireHit: true }, 'after-commander-action': { ev: 'commander-action-end', scope: 'side' } };
 function compileTactic(t, sel) {
   const lv = (sel.tacticLevels && sel.tacticLevels[t.id]) || sel.level || 10;
-  let ver = typeof sel.version === 'object' && sel.version ? (sel.version[t.id] || 'current') : (sel.version || 'current'), note = null;
-  if (!t.versions[ver]) { note = `この戦法に旧版は無いため現行を使用`; ver = 'current'; }
-  const rt = L.resolveTactic(t, { level: lv, version: ver }), assumptions = new Set(), ctx = { rangePick: sel.rangePick || null, assume: (s) => assumptions.add(s) };
-  const ok = [], dropped = [];
+  const ver = typeof sel.version === 'object' && sel.version ? (sel.version[t.id] || 'current') : (sel.version || 'current');
+  const base0 = { id: t.id, name: t.name, origin: t.origin, owner: t.owner || null, level: lv, version: ver, versionNote: null, kind: t.kind, dropped: [], assumptions: [], issues: [] };
+  if (!t.versions[ver]) return Object.assign(base0, { status: 'excluded', reasons: [`版「${ver}」が登録されていません(現行へ黙って切り替えません)`] }); // 旧版が無い戦法は実行不可
+  const rt = L.resolveTactic(t, { level: lv, version: ver }), ctx = mkCtx(sel), ok = [], dropped = [], drop = (re, reason) => dropped.push({ effect: re.id, kind: re.kind, reason });
   for (const re of rt.effects) {
-    if (re.timing === 'reactive' || re.timing === 'cycle' || re.timing === 'conditional' || !TIMING_KIND.hasOwnProperty(re.timing)) { dropped.push({ effect: re.id, kind: re.kind, reason: UNSUPPORTED[re.kind] || `処理時点「${re.timing}」は未対応` }); continue; }
-    const h = HANDLERS[re.kind]; if (!h) { dropped.push({ effect: re.id, kind: re.kind, reason: UNSUPPORTED[re.kind] || `効果種別 ${re.kind} は未対応` }); continue; }
-    const r = h(re, ctx); if (r.reason) dropped.push({ effect: re.id, kind: re.kind, reason: r.reason }); else ok.push({ re, fx: r.fx });
+    if (['unknown', 'cycle', 'conditional'].includes(re.timing) && !HANDLERS[re.kind]) { drop(re, UNSUPPORTED[re.kind] || (re.timing === 'unknown' ? '処理時点が不明(認識できない表記のため計算しません)' : `処理時点「${re.timing}」は未対応`)); continue; }
+    if (re.timing === 'unknown') { drop(re, '処理時点が不明(認識できない表記のため計算しません)'); continue; }
+    const h = HANDLERS[re.kind]; if (!h) { drop(re, UNSUPPORTED[re.kind] || `効果種別 ${re.kind} は未対応`); continue; }
+    const ic = re.params['innerChance:chance']; if (ic && (ic.status === 'unknown' || ic.status === 'conflict')) { drop(re, `内部確率: ${ic.reason}`); continue; } // 確率が不明なのに不発/確定発動として扱わない
+    const r = h(re, ctx); if (r.reason) drop(re, r.reason); else ok.push({ re, r });
   }
-  const base = { id: t.id, name: t.name, origin: t.origin, owner: t.owner || null, level: lv, version: ver, versionNote: note, kind: t.kind, dropped, assumptions: [...assumptions], issues: rt.issues };
-  if (!ok.length) return Object.assign(base, { status: 'excluded', reasons: dropped.length ? dropped.map(d => `${d.kind}: ${d.reason}`) : ['計算できる効果がありません'] });
-  // 処理時点が複数ある場合は最初の効果の時点だけを採用(他は除外)
-  const timing = ok[0].re.timing, keep = ok.filter(x => x.re.timing === timing); for (const x of ok) if (x.re.timing !== timing) dropped.push({ effect: x.re.id, kind: x.re.kind, reason: `処理時点が異なる(${x.re.timing}≠${timing})。1つの戦法枠では1つの時点のみ扱う` });
-  if (!sel.partial && dropped.length) return Object.assign(base, { status: 'excluded', reasons: ['厳格モード: 未対応・未確認の効果を含むため除外 → ' + dropped.map(d => `${d.kind}: ${d.reason}`).join(' / ')] });
-  const outer = t.outer ? L.getLevel(t.outer, lv) : null; let rate = 1, rateCmd = null, prep = 0, kind = TIMING_KIND[timing];
-  if (timing === 'active') { kind = (t.prepTurns || 0) >= 1 ? I.K_PREP : I.K_ACTIVE; prep = t.prepTurns || 0; if (outer && outer.status !== 'unknown') { rate = outer.value / 100; if (outer.status === 'unlabeled') assumptions.add('発動率はレベル非依存の掲載値として使用(レベルとの対応が未確認)'); } else return Object.assign(base, { status: 'excluded', reasons: ['発動率が未掲載'] }); }
-  else if (kind !== 0) {
-    if (!t.outerNominal) { if (!outer || outer.status === 'unknown' || outer.status === 'conflict') return Object.assign(base, { status: 'excluded', reasons: [`外側発動率: ${outer ? outer.reason : '未登録'}`] }); rate = outer.value / 100; }
-    else assumptions.add('外側の100%表記は判定ではないため1として扱い、内部確率のみで発動');
-    const inner = keep[0].re.params['innerChance:chance']; if (inner && (inner.status === 'known' || inner.status === 'unlabeled')) { rate *= inner.value / 100; const add = keep[0].re.params['commander.innerChance:chanceAdd']; if (add && add.status !== 'unknown') { rateCmd = Math.min(1, rate + add.value / 100); } }
-    for (const k of Object.keys(keep[0].re.params)) if (/^innerChance:chanceAdd/.test(k)) assumptions.add('条件付き・大将時の確率加算のうち、大将時のみ反映(会心時などの条件付き加算は未反映)');
+  // 依存する効果: 依存先が計算できないなら、依存する側も計算しない
+  for (let changed = true; changed;) { changed = false; for (const x of ok.slice()) { const miss = (x.re.requires || []).filter(k => !ok.some(y => y !== x && y.re.kind === k)); if (miss.length) { ok.splice(ok.indexOf(x), 1); drop(x.re, `依存する効果(${miss.join('/')})が計算できないため計算しません`); changed = true; } } }
+  const out = Object.assign(base0, { dropped, issues: rt.issues });
+  if (!ok.length) return Object.assign(out, { status: 'excluded', assumptions: [...ctx.A], reasons: dropped.length ? dropped.map(d => `${d.kind}: ${d.reason}`) : ['計算できる効果がありません'] });
+  const outer = t.outer ? L.getLevel(t.outer, lv) : null; let first = null;
+  // 初撃の対象(対象集合)の保存: 同じ発動の先行する効果に保存名を付ける
+  for (const x of ok) { if (x.r.needsSet) { if (!first || !first.r.fx) { ctx.A.add('x'); drop(x.re, '「初撃の対象」を保持する先行効果がありません'); x.bad = true; } else for (const f of first.r.fx.slice(0, 1)) { f.save = x.r.needsSet === 'first' ? 'first' : f.save; f.saveFirst = true; } } else if (!first && x.r.fx) first = x; }
+  const good = ok.filter(x => !x.bad); ctx.A.delete('x');
+  const tacDef = { kind: 0, rate: 1, prep: 0, cd: 0, allowed: 15, fx: [], reacts: [], val: 0, name: t.name, cmd: t.kind === 'command', innateOnly: t.origin === 'innate', extId: t.id, tier: 'unverified', research: true };
+  const chanceOf = (re, own) => { // 外側発動率(100%表記は判定に使わない)×内部確率。大将時の加算は別に保持
+    let rate = 1, cmd;
+    if (!t.outerNominal) { if (!outer || outer.status === 'unknown' || outer.status === 'conflict') return { reason: `外側発動率: ${outer ? outer.reason : '未登録'}` }; rate = outer.value / 100; } else ctx.assume('外側の100%表記は判定ではないため1として扱い、内部確率のみで発動');
+    const inner = re.params['innerChance:chance']; if (inner && !own) { rate *= inner.value / 100; const add = re.params['commander.innerChance:chanceAdd']; if (add && add.status !== 'unknown') cmd = Math.min(1, rate + add.value / 100); }
+    for (const k of Object.keys(re.params)) if (/^innerChance:chanceAdd/.test(k) && !/^commander\./.test(k)) ctx.approx('条件付きの確率加算(会心時など)は未反映'); return { rate, cmd };
+  };
+  if (good[0] && good[0].re.timing === 'active') {
+    if (good.some(x => x.re.timing !== 'active')) { for (const x of good.filter(y => y.re.timing !== 'active')) drop(x.re, '能動戦法に能動以外の時点の効果が混在'); }
+    const ac = good.filter(x => x.re.timing === 'active'); tacDef.kind = (t.prepTurns || 0) >= 1 ? I.K_PREP : I.K_ACTIVE; tacDef.prep = t.prepTurns || 0;
+    if (outer && outer.status !== 'unknown') { tacDef.rate = outer.value / 100; if (outer.status === 'unlabeled') ctx.assume('発動率はレベル非依存の掲載値として使用(レベルとの対応が未確認)'); } else return Object.assign(out, { status: 'excluded', assumptions: [...ctx.A], reasons: ['発動率が未掲載'] });
+    tacDef.fx = ac.flatMap(x => x.r.fx);
+    if (t.outerConflict) ctx.approx(`外側発動率に出典間の矛盾(${t.outerConflict.map(x => x.value).join('/')})。掲載済みの既存値を使用(推薦には使用不可・版の確定が必要)`);
+  } else for (const x of good) {
+    const tm = x.re.timing;
+    if (x.r.reacts) { // 効果自体が反応(イベント)を定義
+      const cc = chanceOf(x.re, x.r.ownChance); if (cc.reason) { drop(x.re, cc.reason); continue; }
+      for (const r of x.r.reacts) tacDef.reacts.push(Object.assign({}, r, r.chance == null && x.r.ownChance ? { chance: cc.rate } : {}));
+    } else if (tm === 'prebattle') tacDef.fx.push(...x.r.fx);
+    else if (REACT[tm]) { const cc = chanceOf(x.re); if (cc.reason) { drop(x.re, cc.reason); continue; } tacDef.reacts.push(Object.assign({}, REACT[tm], { chance: cc.rate < 1 ? cc.rate : undefined, fx: x.r.fx }, cc.cmd != null ? { chanceCmd: cc.cmd } : {})); }
+    else drop(x.re, `処理時点「${tm}」は未対応`);
   }
-  const fx = keep.flatMap(x => x.fx), tac = { kind, rate, prep, cd: 0, allowed: 15, fx, val: 0, name: t.name, cmd: t.kind === 'command', innateOnly: t.origin === 'innate', extId: t.id, tier: 'unverified', research: true };
-  if (rateCmd != null) tac.rateCmd = rateCmd;
-  for (const e of fx) tac.val += (e.t === 'phys' || e.t === 'strat') ? e.c : e.t === 'heal' ? 0.5 * e.c : 0.4; tac.val *= (kind === 0 ? 1 : rate);
-  return Object.assign(base, { status: dropped.length ? 'partial' : 'included', tactic: tac, assumptions: [...assumptions], reasons: dropped.map(d => `${d.kind}: ${d.reason}`) });
+  const kept = tacDef.fx.length + tacDef.reacts.length; const base = Object.assign(out, { assumptions: [...ctx.A], approximations: [...ctx.X] });
+  if (!kept) return Object.assign(base, { status: 'excluded', reasons: dropped.map(d => `${d.kind}: ${d.reason}`) });
+  const bad = dropped.length || ctx.X.size;
+  if (!sel.partial && bad) return Object.assign(base, { status: 'excluded', reasons: ['厳格モード: 未対応・未確認の効果または近似を含むため除外 → ' + [...dropped.map(d => `${d.kind}: ${d.reason}`), ...ctx.X].join(' / ')] });
+  for (const e of [...tacDef.fx, ...tacDef.reacts.flatMap(r => r.fx)]) tacDef.val += (e.t === 'phys' || e.t === 'strat') ? e.c : e.t === 'heal' ? 0.5 * e.c : 0.4; tacDef.val *= tacDef.kind === 0 ? 1 : tacDef.rate;
+  return Object.assign(base, { status: bad ? 'partial' : 'included', tactic: tacDef, reasons: [...dropped.map(d => `${d.kind}: ${d.reason}`), ...[...ctx.X].map(x => '近似: ' + x)] });
+}
+// 部隊の兵種は部隊で1つ(武将ごとの適性先頭ではない)。未指定('auto')は適性の先頭が最も多い兵種を、仮定として明示して選ぶ
+function pickTeamType(cat, sel, A) {
+  if (sel.troopType != null && sel.troopType !== 'auto') return sel.troopType;
+  const cnt = [0, 0, 0, 0]; for (const g of cat.generals) { const ap = Object.keys(g.aptitude || {}); if (ap.length && TYPE[ap[0]] != null) cnt[TYPE[ap[0]]]++; }
+  const ty = cnt.indexOf(Math.max(...cnt)); A.add('部隊の兵種が未指定のため、適性の先頭が最も多い兵種(' + ['足軽', '騎兵', '弓兵', '鉄砲'][ty] + ')を仮に選択(部隊で1つ)'); return ty;
 }
 function buildResearchFixture(cat, sel) {
-  sel = Object.assign({ level: 10, version: 'current', partial: false, rangePick: null, generalLevel: 50, troops: 5000, allowEmptySlots: true, costLimit: null, applyTroopLevel: false, troopLevel: 0 }, sel);
+  sel = Object.assign({ level: 10, version: 'current', partial: false, rangePick: null, generalLevel: 50, troops: 5000, allowEmptySlots: true, costLimit: null, applyTroopLevel: false, troopLevel: 0, troopType: 'auto', rankUp: 0, rankUps: {}, traitsEnabled: true }, sel);
   const comp = cat.tactics.map(t => compileTactic(t, sel)), byId = Object.fromEntries(comp.map(c => [c.id, c]));
-  const tactics = [], gens = [], idx = {}, add = (c) => { const t = Object.assign({}, c.tactic, { id: tactics.length }); tactics.push(t); idx[c.id] = t.id; return t.id; };
-  const assumptions = new Set(); for (const c of comp) if (c.status !== 'excluded') c.assumptions.forEach(a => assumptions.add(a));
-  const gcov = [];
+  const tactics = [], idx = {}, gens = [], gcov = [], assumptions = new Set();
+  const add = (c, tac) => { const t = Object.assign({}, tac || c.tactic, { id: tactics.length }); tactics.push(t); idx[c.id] = t.id; return t.id; };
+  for (const c of comp) if (c.status !== 'excluded') c.assumptions.forEach(a => assumptions.add(a));
+  const teamType = pickTeamType(cat, sel, assumptions), traitLog = [];
   for (const g of cat.generals) {
     const c = byId[g.innate]; if (c.status === 'excluded') { gcov.push({ id: g.id, name: g.name, status: 'excluded', reasons: ['固有戦法を計算に入れられない → ' + c.reasons.join(' / ')] }); continue; }
-    const ap = Object.keys(g.aptitude || {}), type = (sel.troopTypes && sel.troopTypes[g.name] != null) ? sel.troopTypes[g.name] : (ap.length ? TYPE[ap[0]] : 0);
-    const es = L.effectiveStats(g.master, { level: sel.generalLevel, troopLevel: sel.troopLevel, rankUp: null }, { applyTroopLevel: sel.applyTroopLevel });
-    es.assumptions.forEach(a => assumptions.add(a)); assumptions.add(`武将はLv${sel.generalLevel}・装備/振り分けなし・兵力${sel.troops}で計算(未選択の兵種は適性の先頭を仮選択)`);
-    gens.push({ id: gens.length, extId: g.id, name: g.name, type, atk: es.stats.atk, def: es.stats.def, int: es.stats.int, spd: es.stats.spd, troops: sel.troops, cost: g.cost, level: sel.generalLevel, innate: add(c) }); gcov.push({ id: g.id, name: g.name, status: 'included', troopType: type, reasons: [] });
+    const es = L.effectiveStats(g.master, { level: sel.generalLevel, troopLevel: sel.troopLevel, rankUp: null }, { applyTroopLevel: sel.applyTroopLevel }); es.assumptions.forEach(a => assumptions.add(a));
+    assumptions.add(`武将はLv${sel.generalLevel}・装備/振り分けなし・兵力${sel.troops}で計算`);
+    let inn = Object.assign({}, c.tactic); inn.fx = inn.fx.slice(); inn.reacts = inn.reacts.slice();
+    const rank = sel.rankUps[g.name] != null ? sel.rankUps[g.name] : sel.rankUp; let tr = null;
+    if (TR && g.traitData && sel.traitsEnabled) { tr = TR.compileTraits(g, rank, { teamType, partial: sel.partial, generalLevel: sel.generalLevel }); inn.fx.push(...tr.fx); inn.reacts.push(...tr.reacts); tr.assumptions.forEach(a => assumptions.add(a)); traitLog.push({ general: g.name, rank, ...tr.summary }); }
+    gens.push({ id: gens.length, extId: g.id, name: g.name, type: teamType, atk: es.stats.atk, def: es.stats.def, int: es.stats.int, spd: es.stats.spd, troops: sel.troops, cost: g.cost, level: sel.generalLevel, rank, innate: add(c, inn) });
+    gcov.push({ id: g.id, name: g.name, status: 'included', troopType: teamType, rank, traits: tr ? tr.summary : null, reasons: [] });
   }
-  for (const c of comp) if (c.origin === 'active' && c.status !== 'excluded') add(Object.assign({}, c, { tactic: Object.assign({}, c.tactic, { innateOnly: false }) }));
-  if (sel.allowEmptySlots) { assumptions.add('空き枠(戦法なし)を許可: 追加戦法が6種に満たない分は、明示的な空き枠で埋める'); for (let i = 0; i < 6; i++) tactics.push({ id: tactics.length, kind: 0, rate: 1, prep: 0, cd: 0, allowed: 15, fx: [], val: 0, name: '(空き枠)', empty: true, innateOnly: false }); }
+  for (const c of comp) if (c.origin === 'active' && c.status !== 'excluded') add(c, Object.assign({}, c.tactic, { innateOnly: false }));
+  if (sel.allowEmptySlots) { assumptions.add('空き枠(戦法なし)を許可: 追加戦法が6種に満たない分は、明示的な空き枠で埋める'); for (let i = 0; i < 6; i++) tactics.push({ id: tactics.length, kind: 0, rate: 1, prep: 0, cd: 0, allowed: 15, fx: [], reacts: [], val: 0, name: '(空き枠)', extId: 'empty' + (i + 1), empty: true, innateOnly: false }); }
   const cl = sel.costLimit != null ? sel.costLimit : Infinity; if (!isFinite(cl)) assumptions.add('コスト上限は未設定(実ゲームの値は未確認)のため制約なし');
-  const fixture = { version: 'research', workload: 'research', generals: gens, tactics, enemies: [], costLimit: cl, meta: { research: true } };
+  const fixture = { version: 'research', workload: 'research', generals: gens, tactics, enemies: [], costLimit: cl, meta: { research: true, teamType } };
   fixture.enemies = E.genCandidates(fixture, 3, 999, { costLimit: cl });
-  const conflicts = cat.conflicts.filter(c => c.blocking);
-  return { fixture, coverage: { tactics: comp.map(c => ({ id: c.id, name: c.name, origin: c.origin, owner: c.owner, level: c.level, version: c.version, versionNote: c.versionNote, status: c.status, reasons: c.reasons || [], assumptions: c.assumptions })), generals: gcov }, assumptions: [...assumptions], conflicts, selection: sel, feasibility: E.feasibility(fixture, { costLimit: cl }) };
+  return { fixture, coverage: { tactics: comp.map(c => ({ id: c.id, name: c.name, origin: c.origin, owner: c.owner, level: c.level, version: c.version, versionNote: c.versionNote, status: c.status, reasons: c.reasons || [], assumptions: c.assumptions || [] })), generals: gcov, traits: traitLog }, assumptions: [...assumptions], conflicts: cat.conflicts.filter(c => c.blocking), selection: sel, teamType, feasibility: E.feasibility(fixture, { costLimit: cl }) };
+}
+// 編成の正規化キー: 固定の武将/戦法ID・版・Lv・兵種・配置(大将/副将の順)で表し、整数IDの振り直しに依存しない
+function researchKey(team, fx, sel) {
+  const ids = (t) => fx.tactics[t].extId || ('#' + t);
+  return [`v=${typeof sel.version === 'object' ? JSON.stringify(sel.version) : sel.version || 'current'}`, `Lv=${sel.level || 10}`, `type=${fx.meta ? fx.meta.teamType : '?'}`, team.u.map((u, i) => `${i === 0 ? 'C' : 'D'}:${fx.generals[u.g].extId}[${u.t.map(ids).sort().join(',')}]`).join('|')].join(';');
 }
 const BANNER = '研究モード: 承認済みの推薦ではありません。未検証の公開資料と仮定に基づく試行で、実ゲームの結果の予測ではありません。';
 async function researchSearch(cat, sel, opts) {
   opts = Object.assign({ budget: 8640, seed: 42, method: 'baseline' }, opts);
-  const b = buildResearchFixture(cat, sel), fx = b.fixture, out = { mode: 'research', banner: BANNER, selection: b.selection, coverage: b.coverage, assumptions: b.assumptions, conflicts: b.conflicts, feasibility: b.feasibility, top: [] };
+  const b = buildResearchFixture(cat, sel), fx = b.fixture, out = { mode: 'research', banner: BANNER, selection: b.selection, coverage: b.coverage, assumptions: b.assumptions, conflicts: b.conflicts, feasibility: b.feasibility, teamType: b.teamType, top: [] };
   if (!b.feasibility.ok || !fx.enemies.length) { out.error = 'infeasible'; out.reason = b.feasibility.ok ? '比較相手の敵編成を作れません' : b.feasibility.reason; return out; }
   const r = await S2.runMethod(opts.method, { fx, enemies: fx.enemies, evalFn: E.syncEvalFn(fx, E.rulesFor('v1-baseline')), budget: opts.budget, seed: opts.seed, cons: { costLimit: fx.costLimit } });
   const nm = (t) => t.team.u.map(u => `${fx.generals[u.g].name}[${u.t.map(x => fx.tactics[x].name).join(',')}]`).join(' / ');
-  out.top = r.top.map(t => ({ names: nm(t), key: E.teamKey(t.team), score: +t.score.toFixed(2) })); out.battles = r.battles; return out;
+  out.top = r.top.map(t => ({ names: nm(t), key: researchKey(t.team, fx, b.selection), score: +t.score.toFixed(2) })); out.battles = r.battles; return out;
 }
-// 仮定への感度: 設定を変えたときに上位がどう変わるか
+const spearman = (a, b) => { const rk = (x) => { const o = x.map((v, i) => [v, i]).sort((p, q) => p[0] - q[0]), r = new Array(x.length); o.forEach((p, k) => { r[p[1]] = k; }); return r; }, ra = rk(a), rb = rk(b), n = a.length, m = (n - 1) / 2; let c = 0, va = 0, vb = 0; for (let i = 0; i < n; i++) { c += (ra[i] - m) * (rb[i] - m); va += (ra[i] - m) ** 2; vb += (rb[i] - m) ** 2; } return va && vb ? c / Math.sqrt(va * vb) : null; };
+// 仮定への感度: 設定ごとに合法な候補が変わるため、全設定で合法な「共通候補」を同じ敵セットで評価して比較する
 async function sensitivity(cat, sel, variants, opts) {
-  const rows = []; let first = null;
-  for (const v of variants) {
-    const r = await researchSearch(cat, Object.assign({}, sel, v.sel), opts), keys = new Set(r.top.map(t => t.key));
-    if (!first && r.top.length) first = keys;
-    rows.push({ variant: v.label, feasible: !r.error, reason: r.reason || null, top1: r.top[0] ? r.top[0].names : null, top1Score: r.top[0] ? r.top[0].score : null, overlapWithFirst: first && r.top.length ? [...keys].filter(k => first.has(k)).length : null });
-  }
-  const t1 = new Set(rows.filter(r => r.top1).map(r => r.top1));
-  return { rows, top1Varies: t1.size > 1, note: '上位10の重なりは、同じseedでも設定が変わると候補群が変わるため参考程度。1位が変わる場合は仮定に敏感' };
+  opts = Object.assign({ candidates: 200, trials: 16, seed: 42 }, opts);
+  const all = variants.map(v => buildResearchFixture(cat, Object.assign({}, sel, v.sel))), live = variants.map((v, i) => i).filter(i => all[i].feasibility.ok && all[i].fixture.enemies.length);
+  const skipped = variants.map((v, i) => live.includes(i) ? null : { variant: v.label, feasible: false, reason: all[i].feasibility.ok ? '比較相手の敵編成を作れません' : all[i].feasibility.reason, top1: null, top1Key: null, top1Score: null, overlapWithFirst: null, rho: null });
+  if (!live.length || live[0] !== 0) return { rows: variants.map((v, i) => skipped[i] || { variant: v.label, feasible: false, reason: '基準となる最初の設定が探索不能のため比較できません' }), top1Varies: false, common: { commonGenerals: 0, commonTactics: 0 }, note: '最初の設定が探索不能です' };
+  const baseType = all[0].teamType, fxs = variants.map((v, i) => !live.includes(i) ? null : i === 0 ? all[0] : buildResearchFixture(cat, Object.assign({}, sel, v.sel, { troopType: baseType }))); // 兵種は全設定で共通
+  const ext = (f) => ({ g: new Set(f.fixture.generals.map(g => g.extId)), t: new Set(f.fixture.tactics.filter(t => !t.empty && !t.innateOnly).map(t => t.extId)) });
+  const ex = live.map(i => ext(fxs[i])), cg = [...ex[0].g].filter(x => ex.every(e => e.g.has(x))), ct = [...ex[0].t].filter(x => ex.every(e => e.t.has(x)));
+  const info = { commonGenerals: cg.length, commonTactics: ct.length, comparedVariants: live.length, skippedVariants: variants.length - live.length };
+  const f0 = fxs[0].fixture, cl = f0.costLimit, pg = f0.generals.filter(g => cg.includes(g.extId)).map(g => g.id), pt = f0.tactics.filter(t => ct.includes(t.extId) || t.empty).map(t => t.id), feas = E.feasibility(f0, { costLimit: cl }, { gen: pg, tac: pt });
+  if (!feas.ok) return { rows: variants.map((v, i) => skipped[i] || { variant: v.label, feasible: false, reason: '共通の合法候補が作れません: ' + feas.reason }), top1Varies: false, common: info, note: '全設定で使える武将・戦法が少ないため、共通の候補を作れませんでした' };
+  const cands0 = E.genCandidates(f0, opts.candidates, opts.seed, { costLimit: cl }, { gen: pg, tac: pt }), enemies0 = cands0.slice(0, 3), stable = cands0.map(c => researchKey(c, f0, sel));
+  const toIdx = (f, team0) => ({ u: team0.u.map(u => ({ g: f.fixture.generals.findIndex(g => g.extId === f0.generals[u.g].extId), t: u.t.map(tid => { const x = f0.tactics[tid].extId; return f.fixture.tactics.findIndex(t => t.extId === x); }) })) });
+  const scores = {};
+  for (const i of live) { const f = fxs[i], res = await E.evalBlock(f.fixture, E.rulesFor('v1-baseline'), cands0.map(c => toIdx(f, c)), enemies0.map(c => toIdx(f, c)), opts.trials, E.hash32(opts.seed, 7), null, []); scores[i] = res.map(r => r.score); }
+  const nm = (k) => cands0[k].u.map(u => `${f0.generals[u.g].name}[${u.t.map(x => f0.tactics[x].name).join(',')}]`).join(' / '), topSet = (i) => new Set(scores[i].map((s, k) => [s, k]).sort((a, b) => b[0] - a[0]).slice(0, 10).map(x => stable[x[1]])), top0 = topSet(0);
+  const rows = variants.map((v, i) => { if (skipped[i]) return skipped[i]; const ord = scores[i].map((s, k) => [s, k]).sort((a, b) => b[0] - a[0]); return { variant: v.label, feasible: true, common: cands0.length, top1: nm(ord[0][1]), top1Key: stable[ord[0][1]], top1Score: +ord[0][0].toFixed(2), overlapWithFirst: [...topSet(i)].filter(k => top0.has(k)).length, rho: +(spearman(scores[0], scores[i]) || 0).toFixed(3) }; });
+  return { rows, top1Varies: new Set(rows.filter(r => r.feasible).map(r => r.top1Key)).size > 1, common: info, note: `全設定で合法な共通候補${cands0.length}件・同一の敵セット・同一seedで評価。上位10の重なりと順位相関(Spearman)で比較。探索不能の設定は比較から除き理由を表示` };
 }
-const API = { SCHEMA, importEvidence2, compileTactic, buildResearchFixture, researchSearch, sensitivity, BANNER, HANDLER_KINDS: Object.keys(HANDLERS), UNSUPPORTED_KINDS: Object.keys(UNSUPPORTED) };
+const API = { SCHEMA, importEvidence2, compileTactic, buildResearchFixture, researchKey, researchSearch, sensitivity, BANNER, HANDLER_KINDS: Object.keys(HANDLERS), UNSUPPORTED_KINDS: Object.keys(UNSUPPORTED) };
 G.ShinsenCatalog = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
@@ -2539,7 +2790,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API;
 <script>document.getElementById('srMethod').innerHTML=ShinsenSearch2.METHODS.map(function(m){return '<option'+(m===ShinsenSearch2.RECOMMENDED?' selected':'')+'>'+m+(m===ShinsenSearch2.RECOMMENDED?' (推奨)':'')+'</option>'}).join('')</script>
 <script>(function () {
 'use strict';
-const E = ShinsenEngine, R = ShinsenRegistry, P = ShinsenReport, S = ShinsenSearch2, V = ShinsenEvidence, LV = ShinsenLevels, CT = ShinsenCatalog, $ = (id) => document.getElementById(id);
+const E = ShinsenEngine, R = ShinsenRegistry, P = ShinsenReport, S = ShinsenSearch2, V = ShinsenEvidence, LV = ShinsenLevels, TRT = ShinsenTraits, CT = ShinsenCatalog, $ = (id) => document.getElementById(id);
 let info = null, cancelReq = false; // info: toFixture結果(読み込み済みデータ)
 const esc = (s) => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
 const pct = (x) => x == null ? '-' : (x * 100).toFixed(1) + '%';
@@ -2689,7 +2940,13 @@ $('evCompare').onclick = () => {
 /* 7. 研究モード */
 let rcat = null;
 $('rcLevel').innerHTML = '<option value="10">戦法レベル: Lv10</option><option value="1">戦法レベル: Lv1</option>' + [2, 3, 4, 5, 6, 7, 8, 9].map(l => `<option value="${l}">戦法レベル: Lv${l}(未掲載)</option>`).join('');
-const rcSel = () => { const tl = {}; document.querySelectorAll('.rcTl').forEach(s => { if (s.value) tl[s.dataset.id] = +s.value; }); return { level: +$('rcLevel').value, version: $('rcVersion').value, rangePick: $('rcPick').value || null, partial: $('rcPartial').checked, tacticLevels: tl }; };
+const rcSel = () => { const tl = {}; document.querySelectorAll('.rcTl').forEach(s => { if (s.value) tl[s.dataset.id] = +s.value; }); const ty = $('rcType').value; return { level: +$('rcLevel').value, version: $('rcVersion').value, rangePick: $('rcPick').value || null, partial: $('rcPartial').checked, tacticLevels: tl, rankUp: +$('rcRank').value, troopType: ty === 'auto' ? 'auto' : +ty }; };
+$('rcTraitImport').onclick = () => {
+  if (!rcat) { note('rcSummary', '先に研究用資料を取り込んでください', 'bad'); return; }
+  try { const lg = TRT.attachTraits(rcat, parse($('rcTraitText').value)); const bad = lg.troopBonusChecks.filter(x => !x.consistent);
+    note('rcSummary', `<p><b>特性を結合しました（未検証・保存しません）</b> 結合${lg.joined.length}名・未結合${lg.unmatched.length}名${lg.unmatched.length ? '(' + esc(lg.unmatched.join('、')) + ')' : ''}・出典間の矛盾${lg.conflicts.length}件</p><p class="small">凸数を選ぶと、解放された特性が研究モードに反映されます。兵種ボーナスは特性側のみ使用し、マスターの値は二重に加えません。${bad.length ? '兵種ボーナスがマスターと特性で食い違う武将: ' + esc(bad.map(x => x.general).join('、')) + '(矛盾として登録)' : ''}</p>`); }
+  catch (e) { note('rcSummary', esc(e.message), 'bad'); }
+};
 $('rcImport').onclick = () => {
   try {
     const ev = parse($('rcText').value), r = CT.importEvidence2(ev); rcat = r.catalog; const rp2 = r.report;
@@ -2703,6 +2960,7 @@ function rcResult(r) {
   let h = `<p class="ng"><b>${esc(r.banner)}</b></p><p class="ng">${esc(E.formulaStatus().banner)}</p>`;
   if (r.error) h += `<p class="ng">探索できません: ${esc(r.reason)}</p>`; else h += `<p>${r.battles}試合（v1基準モデル・研究モード）</p><table><tr><th>#</th><th>編成</th><th>スコア</th></tr>${r.top.map((t, i) => `<tr><td>${i + 1}</td><td>${esc(t.names)}</td><td>${t.score}</td></tr>`).join('')}</table>`;
   h += '<details open><summary>戦法の採否と除外理由</summary>' + tbl(['戦法', 'Lv', '版', '採否', '理由'], cov.map(c => [c.name + (c.owner ? '(' + c.owner + ')' : ''), 'Lv' + c.level, c.version + (c.versionNote ? '※' + c.versionNote : ''), st[c.status], c.reasons.join(' / ')])) + '</details>';
+  if (r.coverage.traits && r.coverage.traits.length) h += '<details><summary>武将特性（凸数ごとの有効・未解放・除外）</summary>' + tbl(['武将', '凸', '有効', '未解放', '除外/戦闘外'], r.coverage.traits.map(x => [x.general, x.rank, x.active.map(a => a.name).join('、') || '-', x.inactive.length + '件', x.excluded.map(e => e.name + '(' + e.reason + ')').concat((x.nonBattle || []).map(n => n.name + '(' + n.note + ')')).join(' / ') || '-'])) + '</details>';
   const bad = r.coverage.generals.filter(g => g.status === 'excluded'); if (bad.length) h += '<details><summary>除外された武将</summary>' + tbl(['武将', '理由'], bad.map(g => [g.name, g.reasons.join(' / ')])) + '</details>';
   h += '<details><summary>この結果が依存している仮定(' + r.assumptions.length + ')</summary><ul>' + r.assumptions.map(a => '<li>' + esc(a) + '</li>').join('') + '</ul></details>';
   if (r.conflicts.length) h += '<p class="ng">未解決の出典間矛盾(' + r.conflicts.length + '件): ' + esc(r.conflicts.map(c => c.tactic + ' ' + c.param + (c.level ? ' Lv' + c.level : '')).join('、')) + '。該当レベルは使用していません。</p>';

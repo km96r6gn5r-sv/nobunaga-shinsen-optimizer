@@ -4,7 +4,7 @@ let fail = 0; const chk = (n, ok, d) => { console.log((ok ? 'PASS ' : 'FAIL ') +
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // テスト専用: 「実戦報の体裁」を持つ独立した報告を作る(実ゲームのデータではない。昇格ゲートの機構確認にのみ使う)
 const realLike = (i, n, model) => { const r = P.makeSyntheticEvents(n, 5000 + i, model || { physModel: 'B' }); r.synthetic = false; r.id = 'rpt-' + i; r.groupKey = 'grp' + (i % 16);
-  r.source = { region: '日本', season: 'S1', gameVersion: '1.0', collectedAt: '2026-11-29', consent: true, anonymized: true, battleId: 'b' + i }; return r; };
+  r.source = { region: '日本', season: 'S1', gameVersion: '1.0', collectedAt: '2026-11-29', consent: true, anonymized: true, battleId: 'b' + i }; r.events.forEach(e => { e.statsEffective = true; }); return r; };
 (async () => {
   const fx0 = E.makeFixture('medium'), reg = R.fromSyntheticFixture(fx0, 'phase1-test');
   // --- 式の区別 ---

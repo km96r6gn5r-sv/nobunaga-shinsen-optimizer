@@ -17,7 +17,7 @@ const { chromium } = require('playwright'); const path = require('path');
   chk('戦報比較: 合成戦報は除外され、自己整合は別掲(昇格判定に使われない)', /除外: 合成 1件/.test(t) && /実戦報なし/.test(t) && /昇格判定には使われません/.test(t) && /2\.\d%/.test(t), t.replace(/\s+/g, ' ').slice(0, 200));
   await pg.fill('#cmpText', JSON.stringify({ schemaVersion: 'report-0.1', synthetic: false, source: { region: 'x' }, events: [] })); await pg.click('#cmpRun');
   chk('同意なしの実戦報は検証エラーとして除外', /検証エラー 1件/.test(await pg.textContent('#cmpout')));
-  const dupR = JSON.stringify([1, 2, 3].map(() => ({ schemaVersion: 'report-0.1', id: 'rr', synthetic: false, source: { region: '日本', season: 'S1', gameVersion: '1', collectedAt: '2026-11-29', consent: true, anonymized: true }, events: [{ kind: 'normal', atk: 80, def: 70, troops: 5000, atkType: 0, dstType: 1, value: 300, clean: true }] })));
+  const dupR = JSON.stringify([1, 2, 3].map(() => ({ schemaVersion: 'report-0.1', id: 'rr', synthetic: false, source: { region: '日本', season: 'S1', gameVersion: '1', collectedAt: '2026-11-29', consent: true, anonymized: true }, events: [{ kind: 'normal', atk: 80, def: 70, troops: 5000, atkType: 0, dstType: 1, value: 300, statsEffective: true, clean: true }] })));
   await pg.fill('#cmpText', dupR); await pg.click('#cmpRun'); t = await pg.textContent('#cmpout'); chk('重複した実戦報は1件だけ採用', /独立した実戦報 1件/.test(t) && /重複 2件/.test(t));
   // 所持不足(武将2名)の登録データ: 探索を押しても固まらず、理由が表示される
   await pg.evaluate(() => { const r = ShinsenRegistry.fromSyntheticFixture(ShinsenEngine.makeFixture('light'), 'tiny'); r.generals = r.generals.slice(0, 2); const k = new Set(r.generals.map(g => g.innate)); r.tactics = r.tactics.filter(t => k.has(t.id) || t.id >= 30); document.getElementById('assumed').checked = true; document.getElementById('regText').value = JSON.stringify(r); });
@@ -57,8 +57,8 @@ const { chromium } = require('playwright'); const path = require('path');
   const { mkEvidence } = require('./fixtures/mini-evidence2.js'); const fs = require('fs'), pth = require('path');
   chk('研究用資料はページに同梱されていない(貼り付けまで取り込み不可)', await pg.evaluate(() => document.getElementById('rcControls').hidden === true && !document.documentElement.outerHTML.includes('テスト用の架空資料')));
   await pg.fill('#rcText', JSON.stringify(mkEvidence())); await pg.click('#rcImport'); t = await pg.textContent('#rcSummary');
-  chk('研究用資料の取り込み: 武将6・戦法12・矛盾2・調整前後あり・特性/凸数は未収集', /武将6・戦法12/.test(t) && /矛盾2件/.test(t) && /テスト突撃/.test(t) && /未収集/.test(t) && /公開不可=はい/.test(t), t.slice(0, 90));
-  chk('戦法ごとのレベル選択(1〜10)が表示される', (await pg.$$('.rcTl')).length === 12 && (await pg.$eval('.rcTl', s => s.options.length)) === 11);
+  chk('研究用資料の取り込み: 武将6・戦法12・矛盾2・調整前後あり・特性/凸数は未収集', /武将7・戦法13/.test(t) && /矛盾2件/.test(t) && /テスト突撃/.test(t) && /未収集/.test(t) && /公開不可=はい/.test(t), t.slice(0, 90));
+  chk('戦法ごとのレベル選択(1〜10)が表示される', (await pg.$$('.rcTl')).length === 13 && (await pg.$eval('.rcTl', s => s.options.length)) === 11);
   await pg.click('#rcRun'); await pg.waitForFunction(() => /研究モード: 承認済み/.test(document.getElementById('rcOut').textContent), null, { timeout: 60000 }); t = await pg.textContent('#rcOut');
   chk('研究モードの探索: 警告・採否と除外理由・仮定・未解決の矛盾を表示', /承認済みの推薦ではありません/.test(t) && /戦法の採否と除外理由/.test(t) && /この結果が依存している仮定/.test(t) && /未解決の出典間矛盾/.test(t) && /矛盾が未解決/.test(t), t.slice(0, 60));
   await pg.selectOption('#rcLevel', '5'); await pg.click('#rcRun'); await pg.waitForFunction(() => /Lv5の値は未掲載/.test(document.getElementById('rcOut').textContent), null, { timeout: 60000 });
@@ -67,7 +67,13 @@ const { chromium } = require('playwright'); const path = require('path');
   chk('矛盾一覧と調整前後の差分(200→180)を表示。実機の版は未確定と明記', /未解決・使用禁止/.test(t) && /テスト回復C|回復C/.test(t) && /180/.test(t) && /未確定/.test(t));
   await pg.click('#rcSens'); await pg.waitForFunction(() => /仮定への感度|設定によって1位|1位は変わりませんでした/.test(document.getElementById('rcOut').textContent), null, { timeout: 120000 });
   chk('仮定への感度表(7設定)', (await pg.$$('#rcOut tr')).length === 8);
-  chk('貼り付けた研究用資料はブラウザに保存されない', await pg.evaluate(() => !Object.values(localStorage).some(v => v.includes('テスト突撃')) && !Object.values(sessionStorage).some(v => v.includes('テスト突撃'))));
+  // 第4工程: 特性の結合・凸数・部隊の兵種
+  const { mkTraitsEvidence } = require('./fixtures/mini-traits.js');
+  await pg.fill('#rcText', JSON.stringify(mkEvidence())); await pg.click('#rcImport'); await pg.fill('#rcTraitText', JSON.stringify(mkTraitsEvidence())); await pg.click('#rcTraitImport'); t = await pg.textContent('#rcSummary');
+  chk('特性資料を貼り付けて武将名で結合できる(結合4・兵種ボーナスの食い違いを表示)', /結合4名/.test(t) && /丁/.test(t) && /保存しません/.test(t), t.slice(0, 80));
+  await pg.selectOption('#rcRank', '3'); await pg.selectOption('#rcType', '0'); await pg.selectOption('#rcPick', 'min'); await pg.selectOption('#rcLevel', '10'); await pg.check('#rcPartial'); await pg.click('#rcRun'); await pg.waitForFunction(() => /武将特性/.test(document.getElementById('rcOut').textContent), null, { timeout: 60000 });
+  t = await pg.textContent('#rcOut'); chk('凸数・部隊の兵種を選んだ研究モードで、特性の有効/未解放/除外が表に出る', /武将特性（凸数ごとの有効/.test(t) && /テスト統率/.test(t) && /テスト足軽術/.test(t));
+  chk('貼り付けた研究用資料はブラウザに保存されない', await pg.evaluate(() => !Object.values(localStorage).some(v => v.includes('テスト突撃') || v.includes('テスト統率')) && !Object.values(sessionStorage).some(v => v.includes('テスト突撃') || v.includes('テスト統率'))));
   const priv = pth.join(__dirname, '../data/private/public-evidence-2.json');
   if (fs.existsSync(priv)) { await pg.fill('#rcText', fs.readFileSync(priv, 'utf8')); await pg.click('#rcImport'); t = await pg.textContent('#rcSummary'); chk('(手元の実データ)第2便を取り込める: 武将10・戦法16・矛盾2', /武将10・戦法16/.test(t) && /矛盾2件/.test(t)); await pg.selectOption('#rcPick', 'min'); await pg.click('#rcRun'); await pg.waitForFunction(() => /研究モード: 承認済み|探索できません/.test(document.getElementById('rcOut').textContent), null, { timeout: 60000 }); chk('(手元の実データ)研究モードの探索が動く', /承認済みの推薦ではありません/.test(await pg.textContent('#rcOut'))); }
   console.log('pageerrors:', perr); console.log(fail ? fail + ' FAIL' : 'ALL PASS'); await b.close(); process.exit(fail ? 1 : 0);
