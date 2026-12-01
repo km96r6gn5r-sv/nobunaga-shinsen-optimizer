@@ -3,7 +3,8 @@ const E = require('../src/engine.js'), R = require('../src/registry.js'), P = re
 let fail = 0; const chk = (n, ok, d) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (d ? ' — ' + d : '')); if (!ok) fail++; };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // テスト専用: 「実戦報の体裁」を持つ独立した報告を作る(実ゲームのデータではない。昇格ゲートの機構確認にのみ使う)
-const realLike = (i, n, model) => { const r = P.makeSyntheticEvents(n, 5000 + i, model || { physModel: 'B' }); r.synthetic = false; r.id = 'rpt-' + i; r.groupKey = 'grp' + (i % 16);
+const SIDES = require('./sides-helper');
+const realLike = (i, n, model) => { const r = P.makeSyntheticEvents(n, 5000 + i, model || { physModel: 'B' }); r.synthetic = false; r.id = 'rpt-' + i; Object.assign(r, SIDES(i % 16));
   r.source = { region: '日本', season: 'S1', gameVersion: '1.0', collectedAt: '2026-11-29', consent: true, anonymized: true, battleId: 'b' + i }; r.events.forEach(e => { e.statsEffective = true; }); return r; };
 (async () => {
   const fx0 = E.makeFixture('medium'), reg = R.fromSyntheticFixture(fx0, 'phase1-test');
@@ -42,13 +43,14 @@ const realLike = (i, n, model) => { const r = P.makeSyntheticEvents(n, 5000 + i,
   chk('昇格提案しても台帳は自動では変わらない', E.formulaStatus().counts.verified === 0);
   const few = reals.slice(0, 3); chk('標本不足は昇格を提案しない', !P.compareEvents(few).models.B.proposeVerified);
   const nc = reals.map(r => { const c = clone(r); c.events.forEach(e => { e.clean = false; }); return c; }); chk('clean=falseの観測は比較から除外し件数を残す', P.compareEvents(nc).models.B.n === 0 && P.compareEvents(nc).excluded.notClean > 0);
-  const many = Array.from({ length: 40 }, (_, i) => Object.assign(mk({}, i, 3), { groupKey: 'g' + (i % 8) })), sp = P.splitReports(many, 0.3, 1);
-  const grp = (a) => new Set(a.map(r => r.groupKey)); chk('学習/検証の分割で同じ編成(groupKey)を別群に分けない', sp.train.length + sp.validation.length === 40 && [...grp(sp.train)].every(g => !grp(sp.validation).has(g)));
+  const many = Array.from({ length: 40 }, (_, i) => Object.assign(mk({}, i, 3), SIDES(i % 8))), sp = P.splitReports(many, 0.3, 1);
+  const grp = (a) => new Set(a.map(r => P.groupId(r))); chk('学習/検証の分割で同じ編成(groupKey)を別群に分けない', sp.train.length + sp.validation.length === 40 && [...grp(sp.train)].every(g => !grp(sp.validation).has(g)));
   // 戦闘比較
   const sim = { schemaVersion: P.SCHEMA, synthetic: true, source: { region: '合成', season: '合成', gameVersion: 's', collectedAt: '2026-11-29' }, events: [] };
   const U = (g) => ({ name: g.name, type: g.type, atk: g.atk, def: g.def, int: g.int, spd: g.spd, troops0: g.troops, tactics: [fx0.tactics[g.innate].id] });
   const gl = (tm) => tm.u.map(s => { const g = fx0.generals[s.g]; const u = U(g); u.tactics = [info.fixture.tactics[info.idMap.tactic.get(g.innate)].extId, ...s.t.map(x => info.fixture.tactics[info.idMap.tactic.get(x)].extId)]; return u; });
   sim.sides = [{ units: gl(fx0.enemies[0]) }, { units: gl(fx0.enemies[1]) }];
+  sim.sides.forEach(s => s.units.forEach(u => { u.tacticLevels = u.tactics.map(() => 5); u.rankUp = 0; u.traits = []; })); info.calc = { tacticLevel: 5, version: 's', rankUp: 0, traits: [] };
   let inside = 0, tot = 0, okc = true; // 1戦の観測は分布の1サンプル: 20戦分の観測が90%区間に入る割合で確認(約90%が期待値)
   for (let k = 0; k < 20; k++) {
     const c0 = E.prepare(fx0, fx0.enemies[0], fx0.enemies[1], E.makeRules()); E.runBattle(c0, 90000 + k);
@@ -57,6 +59,15 @@ const realLike = (i, n, model) => { const r = P.makeSyntheticEvents(n, 5000 + i,
   }
   chk('戦闘比較: 登録データ+戦報で分布と観測を比較(観測の約9割が90%区間内)', okc && inside / tot >= 0.8, `${inside}/${tot}`);
   const un = clone(sim); un.sides[0].units[0].tactics[0] = 'ない戦法'; chk('戦闘比較: 未登録戦法があれば比較不可と理由を返す', !P.compareBattle(un, info, {}, 50).comparable && /未登録/.test(P.compareBattle(un, info, {}, 50).reason));
+  // P0-3: 計算条件と戦報の戦法レベル/版/凸数/特性が違えば比較不可(黙って代用しない)
+  { const mm = (f) => { const c = clone(sim); f(c); const o = P.compareBattle(c, info, {}, 30); return !o.comparable && /計算条件と一致/.test(o.reason); };
+    chk('P0-3: 戦法レベルが違う戦報は比較不可', mm(c => { c.sides[0].units[0].tacticLevels[0] = 9; }));
+    chk('P0-3: 戦法レベル未記載は比較不可', mm(c => { delete c.sides[1].units[1].tacticLevels; }));
+    chk('P0-3: 版が違う/未記載は比較不可', mm(c => { c.source.gameVersion = 'x'; }) && mm(c => { delete c.source.gameVersion; }));
+    chk('P0-3: 凸数が違う/未記載は比較不可', mm(c => { c.sides[0].units[2].rankUp = 3; }) && mm(c => { delete c.sides[0].units[2].rankUp; }));
+    chk('P0-3: 特性が計算に反映されていない戦報は比較不可', mm(c => { c.sides[1].units[0].traits = ['何か']; }) && mm(c => { delete c.sides[1].units[0].traits; }));
+    const i2 = Object.assign({}, info, { calc: { tacticLevel: 5, version: 's', rankUp: 0, traits: [] } }); delete i2.calc.tacticLevel;
+    chk('P0-3: 計算側の戦法Lvが未指定なら比較不可', !P.compareBattle(sim, i2, {}, 30).comparable); }
   // --- 探索方式 ---
   const fx = E.makeFixture('light'), ev = E.syncEvalFn(fx, E.makeRules());
   for (const m of S.METHODS) {

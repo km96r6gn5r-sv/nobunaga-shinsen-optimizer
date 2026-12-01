@@ -4,7 +4,7 @@
     "engineVersion": "bench-v0.1",
     "fixtureVersion": "synthetic-v1",
     "note": "合成データによる性能検証。実ゲームの再現精度の検証結果ではない",
-    "exportedAt": "2026-11-30T14:03:51.902Z"
+    "exportedAt": "2026-12-01T13:47:25.974Z"
   },
   "device": {
     "device": "headless-chromium(参考値)",
@@ -36,25 +36,25 @@
           "kind": "blob",
           "ok": true,
           "n": 1,
-          "ms": 12
+          "ms": 13
         },
         {
           "kind": "blob",
           "ok": true,
           "n": 2,
-          "ms": 10
+          "ms": 13
         },
         {
           "kind": "blob",
           "ok": true,
           "n": 4,
-          "ms": 26
+          "ms": 19
         },
         {
           "kind": "blob",
           "ok": true,
           "n": 1,
-          "ms": 17
+          "ms": 13
         }
       ]
     }
@@ -87,7 +87,7 @@
       "reload": false,
       "checksum": null,
       "notes": "主スレッド上で実行",
-      "at": "2026-11-30T14:03:36.475Z",
+      "at": "2026-12-01T13:47:14.941Z",
       "heapMB": 9.5,
       "uiLagMaxMs": 0,
       "execMode": null,
@@ -116,7 +116,7 @@
           "name": "準備→次ターン発動/行動不能で準備中断",
           "ok": true,
           "detail": "行動不能ログ9件・敵の行動0",
-          "ms": 0
+          "ms": 1
         },
         {
           "name": "兵力0は行動しない/保存則/回復は負傷兵以下",
@@ -128,13 +128,13 @@
           "name": "回復は負傷兵0なら0",
           "ok": true,
           "detail": "初回回復量0",
-          "ms": 0
+          "ms": 1
         },
         {
           "name": "付与時スナップショットと開戦前の順序",
           "ok": true,
           "detail": "先=40 後=90",
-          "ms": 0
+          "ms": 1
         },
         {
           "name": "持続ターン(付与ターン+n-1まで有効)",
@@ -146,7 +146,7 @@
           "name": "休養型回復は付与時の値を保持",
           "ok": true,
           "detail": "snapshot=285",
-          "ms": 0
+          "ms": 1
         },
         {
           "name": "兵種相性 1.125/0.875(乱数・丸めなし)",
@@ -158,19 +158,19 @@
           "name": "モデルA/Bの式(手計算一致)",
           "ok": true,
           "detail": "A=266.80 B=110.55",
-          "ms": 1
+          "ms": 0
         },
         {
           "name": "集計モードと詳細ログモードの結果一致",
           "ok": true,
           "detail": "60戦一致",
-          "ms": 15
+          "ms": 13
         },
         {
           "name": "Worker数(試行分割)に依らず集計一致",
           "ok": true,
           "detail": "勝/敗/分=669/0/331 checksum=3281747132",
-          "ms": 174
+          "ms": 127
         },
         {
           "name": "未実装効果は「非対応」として集計に出る",
@@ -182,13 +182,13 @@
           "name": "非合法編成は候補に混入しない",
           "ok": true,
           "detail": "7+1ケース拒否・生成800件すべて合法",
-          "ms": 38
+          "ms": 44
         },
         {
           "name": "探索パイプラインが完走し件数が仕様通り",
           "ok": true,
           "detail": "battles=360",
-          "ms": 45
+          "ms": 32
         }
       ]
     },
@@ -213,22 +213,22 @@
       "workload": "medium",
       "requestedTrials": 100,
       "completedTrials": 100,
-      "elapsedMs": 10.8,
-      "throughput": 9259,
+      "elapsedMs": 7.4,
+      "throughput": 13514,
       "cancelLatencyMs": null,
       "reload": false,
       "checksum": "2160898852",
-      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動12ms除外",
-      "at": "2026-11-30T14:03:36.590Z",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動13ms除外",
+      "at": "2026-12-01T13:47:15.056Z",
       "heapMB": 9.5,
       "uiLagMaxMs": 0,
       "execMode": "blob",
       "effectiveWorkers": 1,
-      "maxElapsedMs": 26.6,
+      "maxElapsedMs": 22.3,
       "runsMs": [
-        26.6,
-        10.8,
-        9.5
+        22.3,
+        6.4,
+        7.4
       ],
       "checksumStable": true,
       "eventsPerTrial": 63.1,
@@ -256,22 +256,22 @@
       "workload": "medium",
       "requestedTrials": 1000,
       "completedTrials": 1000,
-      "elapsedMs": 40.7,
-      "throughput": 24570,
+      "elapsedMs": 40.3,
+      "throughput": 24814,
       "cancelLatencyMs": null,
       "reload": false,
       "checksum": "2142859613",
-      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動12ms除外",
-      "at": "2026-11-30T14:03:36.714Z",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動13ms除外",
+      "at": "2026-12-01T13:47:15.184Z",
       "heapMB": 9.5,
-      "uiLagMaxMs": 0,
+      "uiLagMaxMs": 1,
       "execMode": "blob",
       "effectiveWorkers": 1,
-      "maxElapsedMs": 41.4,
+      "maxElapsedMs": 52.7,
       "runsMs": [
-        41.4,
-        40.6,
-        40.7
+        52.7,
+        40.3,
+        28.9
       ],
       "checksumStable": true,
       "eventsPerTrial": 63.2,
@@ -299,22 +299,22 @@
       "workload": "medium",
       "requestedTrials": 10000,
       "completedTrials": 10000,
-      "elapsedMs": 431,
-      "throughput": 23202,
+      "elapsedMs": 312.5,
+      "throughput": 32000,
       "cancelLatencyMs": null,
       "reload": false,
       "checksum": "1811755141",
-      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動12ms除外",
-      "at": "2026-11-30T14:03:38.028Z",
+      "notes": "中央値/最遅値(3回)。ウォームアップ1回(300試合)除外。Worker起動13ms除外",
+      "at": "2026-12-01T13:47:16.132Z",
       "heapMB": 9.5,
-      "uiLagMaxMs": 0,
+      "uiLagMaxMs": 1,
       "execMode": "blob",
       "effectiveWorkers": 1,
-      "maxElapsedMs": 451.7,
+      "maxElapsedMs": 325.4,
       "runsMs": [
-        451.7,
-        431,
-        428.7
+        312.5,
+        306.1,
+        325.4
       ],
       "checksumStable": true,
       "eventsPerTrial": 63.2,
@@ -342,46 +342,46 @@
       "workload": "medium",
       "requestedTrials": 8640,
       "completedTrials": 8640,
-      "elapsedMs": 574,
-      "throughput": 15063,
+      "elapsedMs": 311,
+      "throughput": 27808,
       "cancelLatencyMs": null,
       "reload": false,
       "checksum": "3209898560:0:40,43|1:39,42|29:48,52",
       "notes": "1回ウォームアップ除外。生成/採点/試行の時間を分離。「検索済み候補内の上位」であり最強の保証ではない",
-      "at": "2026-11-30T14:03:40.208Z",
+      "at": "2026-12-01T13:47:17.435Z",
       "heapMB": 9.5,
-      "uiLagMaxMs": 62,
+      "uiLagMaxMs": 42,
       "execMode": "blob",
       "effectiveWorkers": 1,
-      "maxElapsedMs": 617,
+      "maxElapsedMs": 322,
       "runsMs": [
-        480,
-        617,
-        574
+        311,
+        322,
+        302
       ],
       "mode": "normal",
       "stages": [
         {
           "name": "候補生成",
-          "medianMs": 42,
+          "medianMs": 39,
           "n": 1500,
           "battles": 0
         },
         {
           "name": "簡易採点・枠選抜",
-          "medianMs": 2,
+          "medianMs": 1,
           "n": 100,
           "battles": 0
         },
         {
           "name": "段階1(少数試行)",
-          "medianMs": 284,
+          "medianMs": 161,
           "n": 100,
           "battles": 4800
         },
         {
           "name": "段階2(精査)",
-          "medianMs": 172,
+          "medianMs": 108,
           "n": 10,
           "battles": 3840
         }
@@ -441,9 +441,9 @@
       "reload": false,
       "checksum": "2142859613",
       "notes": "集計一致=true 1試合ログ一致=true / W1:2142859613 W1:2142859613 W2:2142859613 W4:2142859613",
-      "at": "2026-11-30T14:03:40.494Z",
+      "at": "2026-12-01T13:47:17.650Z",
       "heapMB": 9.5,
-      "uiLagMaxMs": 2,
+      "uiLagMaxMs": 3,
       "execMode": "blob",
       "effectiveWorkers": 1,
       "verdict": "合格(Worker1/2/4・再実行で集計一致、1試合ログ一致)",
@@ -499,15 +499,15 @@
       "workload": "medium",
       "requestedTrials": 103680,
       "completedTrials": 103680,
-      "elapsedMs": 5642,
+      "elapsedMs": 3639,
       "throughput": null,
       "cancelLatencyMs": null,
       "reload": false,
       "checksum": null,
-      "notes": "全列挙1080候補(同一兵種の武将4/追加戦法6、副将順・戦法順を正規化済)・基準は各候補×敵3×32試合(共通seed)。スコア=勝1・敗0・引分=残存兵力比の百分率。基準自体にも標本誤差あり(±数pt)。限定探索509ms(全列挙5642ms)",
-      "at": "2026-11-30T14:03:46.655Z",
+      "notes": "全列挙1080候補(同一兵種の武将4/追加戦法6、副将順・戦法順を正規化済)・基準は各候補×敵3×32試合(共通seed)。スコア=勝1・敗0・引分=残存兵力比の百分率。基準自体にも標本誤差あり(±数pt)。限定探索264ms(全列挙3639ms)",
+      "at": "2026-12-01T13:47:21.561Z",
       "heapMB": 9.5,
-      "uiLagMaxMs": 5,
+      "uiLagMaxMs": 1,
       "execMode": "blob",
       "effectiveWorkers": 1,
       "verdict": "暫定合格(基準最良に対し0.00% ≤ 5%)",
@@ -613,8 +613,8 @@
             "baseScore": 86.7
           }
         ],
-        "limitedMs": 509,
-        "fullMs": 5642
+        "limitedMs": 264,
+        "fullMs": 3639
       }
     },
     {
@@ -644,9 +644,9 @@
       "reload": false,
       "checksum": "0:40,43|1:39,42|29:48,52@97.15",
       "notes": "連続3回(通常モード探索)",
-      "at": "2026-11-30T14:03:48.245Z",
+      "at": "2026-12-01T13:47:22.557Z",
       "heapMB": 9.5,
-      "uiLagMaxMs": 50,
+      "uiLagMaxMs": 22,
       "execMode": "blob",
       "effectiveWorkers": 1,
       "verdict": "連続3回完走・結果一致"
@@ -671,19 +671,19 @@
       "case": "P03",
       "workload": "heavy",
       "requestedTrials": 5000000,
-      "completedTrials": 31440,
-      "elapsedMs": 2018,
+      "completedTrials": 61120,
+      "elapsedMs": 2002,
       "throughput": null,
-      "cancelLatencyMs": 18,
+      "cancelLatencyMs": 2,
       "reload": false,
       "checksum": null,
       "notes": "2秒後に自動中断。スクロール反応・熱・電池は手動観察して記録すること",
-      "at": "2026-11-30T14:03:50.266Z",
+      "at": "2026-12-01T13:47:24.562Z",
       "heapMB": 9.5,
-      "uiLagMaxMs": 2,
+      "uiLagMaxMs": 5,
       "execMode": "blob",
       "effectiveWorkers": 1,
-      "verdict": "中断成功(18ms ≤ 500ms目標)"
+      "verdict": "中断成功(2ms ≤ 500ms目標)"
     },
     {
       "engineVersion": "bench-v0.1",
@@ -712,9 +712,9 @@
       "reload": false,
       "checksum": "2142859613",
       "notes": "CSP有=true / 計算中: 通信API呼出し0件・新規resource0件・CSP違反0件 / プローブ遮断(main)={\"fetch\":\"connect-src\",\"xhr\":\"connect-src\",\"websocket\":\"connect-src\",\"beacon\":\"connect-src\",\"image\":\"img-src\"} (worker)={\"fetch\":\"event:connect-src\",\"xhr\":\"event:connect-src\",\"importScripts\":\"event:script-src-elem\",\"websocket\":\"event:connect-src\"} / 起動時オンライン=true。遮断はCSP違反イベントで確認(オフライン・DNS失敗では成立しない)。Workerでイベント非対応の端末では worker側がfalseとなり「要確認」。実機では機内モードでも再実行すること",
-      "at": "2026-11-30T14:03:51.896Z",
+      "at": "2026-12-01T13:47:25.968Z",
       "heapMB": 9.5,
-      "uiLagMaxMs": 15,
+      "uiLagMaxMs": 29,
       "execMode": "blob",
       "effectiveWorkers": 1,
       "verdict": "合格(CSP有・計算中の通信0・全プローブがCSPで遮断確認・JSON書出し可)",

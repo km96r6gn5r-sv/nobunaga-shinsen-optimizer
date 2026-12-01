@@ -14,6 +14,7 @@
 `docs/index.html` は `dist/shinsen-bench.html` と同一（`node build.js` で両方を生成）。Settings → Pages で Source=`Deploy from a branch`、Branch=`main` / フォルダ=`/docs` を選ぶと、検証ページだけが `https://km96r6gn5r-sv.github.io/nobunaga-shinsen-optimizer/` で公開される（ソースや測定JSONは公開対象外のフォルダ）。ただしリポジトリがPrivateの場合、Pagesの利用可否はGitHubのプランに依存する。
 
 ## 第1工程（検証ラボ）
+- `dist/shinsen-input.html`（公開: `docs/input.html`）… 第5工程の入力基盤（所持管理・戦法データ・戦報登録・編成条件・iPhone向け性能測定）。外部通信なし。
 - `dist/shinsen-lab.html`（公開: `docs/lab.html`）… データ登録・戦報比較・探索を端末内で実行する検証ラボ。
 - `src/registry.js`（登録基盤）、`src/report.js`（戦報比較）、`src/search2.js`（探索方式の比較）。
 - 基準: ブランチ `baseline-bench-v0.1`（コミット 8c0b663、ローカルタグ `bench-v0.1-baseline`）。`node tests/baseline-regression.js` で現行エンジンが基準と同一の結果を出すことを確認。
@@ -40,3 +41,8 @@
 - エンジンの研究用基盤: イベント発行/反応・状態(スタック/消費)・対象集合ID・反応の深さ制限（既定の挙動は不変）。
 - 研究用資料(第2便・第3便)は公開同梱禁止: `data/private/`(.gitignore)。テストは架空資料 `tests/fixtures/`。
 - テスト: `node tests/phase4.js`。報告書: `REPORT-phase4.md`
+
+## 第5工程（P0追加監査・入力基盤）
+- 兵種ボーナス整合を双方のキーで比較（兵器は比較対象外と明示）／編成群は完全な `sides` からだけ確認（任意の `groupKey`・不完全な武将情報は不可）／戦報と計算条件（戦法Lv・版・凸数・特性）が合わなければ比較不可。
+- 入力基盤: `src/holdings.js`（所持）、`src/tacticdata.js`（戦法データ）、`src/reportio.js`（戦報）、`src/constraints.js`（編成条件・評価目的）、`src/input.js`＋`input-template.html`（画面）。
+- テスト: `node tests/phase5.js`、`node tests/browser-input.js`（`NODE_PATH=$(npm root -g)`）。報告書: `REPORT-phase5.md`

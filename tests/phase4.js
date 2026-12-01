@@ -55,17 +55,18 @@ const reacts = (log, ev, u) => log.filter(x => x[4] === 'react:' + ev && (u == n
     const e3 = C.compileTactic(ctac(c, '全体A'), { level: 10, version: 'earlier' }); chk('旧版が無い戦法を旧版で指定しても、黙って現行にしない', e3.status === 'excluded' && /黙って切り替えません/.test(e3.reasons.join()));
     chk('旧版の簡単な旧値は earlierNotes に保持(捨てない)', e.earlierNotes.deputySteal === false && e.complete === false && e.structureFromCurrent === true); }
   console.log('--- A4: 戦報(coef必須・実効属性・有効イベントのみ計数・編成群の確認・層の分離) ---');
-  const rep = (over) => Object.assign({ schemaVersion: 'report-0.1', id: 'r', synthetic: false, groupKey: 'g', source: { region: '日本', season: 'S1', gameVersion: '1.0', collectedAt: '2026-11-30', consent: true, anonymized: true, battleId: 'b' }, events: [{ kind: 'phys', atk: 80, def: 70, troops: 5000, atkType: 0, dstType: 1, value: 300, coef: 1.5, statsEffective: true, clean: true }] }, over);
+  const SIDES = require('./sides-helper');
+  const rep = (over) => Object.assign({ schemaVersion: 'report-0.1', id: 'r', synthetic: false, ...SIDES(0), source: { region: '日本', season: 'S1', gameVersion: '1.0', collectedAt: '2026-11-30', consent: true, anonymized: true, battleId: 'b' }, events: [{ kind: 'phys', atk: 80, def: 70, troops: 5000, atkType: 0, dstType: 1, value: 300, coef: 1.5, statsEffective: true, clean: true }] }, over);
   chk('兵刃・計略のイベントはcoefが無いと受理されない(1とみなさない)', !P.validateReport(rep({ events: [Object.assign({}, rep().events[0], { coef: undefined })] })).ok && !P.validateReport(rep({ events: [Object.assign({}, rep().events[0], { coef: 0 })] })).ok && P.validateReport(rep()).ok);
   chk('戦闘時の実効能力値の明示(statsEffective=true)が無い実戦報は受理されない', !P.validateReport(rep({ events: [Object.assign({}, rep().events[0], { statsEffective: undefined })] })).ok);
-  { const mk = (i, evs, extra) => Object.assign(rep({ id: 'r' + i, groupKey: 'grp' + (i % 16), source: { region: '日本', season: 'S1', gameVersion: '1.0', collectedAt: '2026-11-30', consent: true, anonymized: true, battleId: 'b' + i }, events: evs }), extra || {});
+  { const mk = (i, evs, extra) => Object.assign(rep({ id: 'r' + i, ...SIDES(i % 16), source: { region: '日本', season: 'S1', gameVersion: '1.0', collectedAt: '2026-11-30', consent: true, anonymized: true, battleId: 'b' + i }, events: evs }), extra || {});
     const ok = (i, n) => { const s = P.makeSyntheticEvents(n, 7000 + i, { physModel: 'B' }); return s.events.map(e => Object.assign({}, e, { statsEffective: true })); };
     const strat = (i) => P.makeSyntheticEvents(60, 7500 + i, { physModel: 'B' }).events.filter(e => e.kind === 'strat').map(e => Object.assign({}, e, { statsEffective: true }));
     const good = Array.from({ length: 48 }, (_, i) => mk(i, ok(i, 20))), g0 = P.compareEvents(good);
     chk('基準: 有効イベントがあり編成群が確認された独立戦報で昇格提案が出る', g0.models.B.proposeVerified && g0.models.B.validationGroups >= 3);
     const onlyStrat = Array.from({ length: 48 }, (_, i) => mk(i, strat(i))); const gs = P.compareEvents(onlyStrat);
     chk('式の対象外のイベントしか持たない戦報(計略のみ)は、兵刃の式の戦報数に数えない', gs.models.B.validationReports === 0 && !gs.models.B.proposeVerified && gs.models.S1.validationReports > 0);
-    const noGroup = Array.from({ length: 48 }, (_, i) => mk(i, ok(i, 20), { groupKey: undefined })), gn = P.compareEvents(noGroup);
+    const noGroup = Array.from({ length: 48 }, (_, i) => mk(i, ok(i, 20), { sides: undefined })), gn = P.compareEvents(noGroup);
     chk('編成群が不明な戦報は、idを編成群の代わりにせず、編成群の数に数えない(昇格提案なし)', gn.independent.groups === 0 && gn.models.B.validationGroups === 0 && !gn.models.B.proposeVerified);
     const nocoef = Array.from({ length: 48 }, (_, i) => mk(i, ok(i, 20).map(e => e.kind === 'phys' || e.kind === 'strat' ? Object.assign({}, e, { coef: undefined }) : e))); chk('coef欠落のイベントは入口で拒否される(検証エラーに数える)', P.compareEvents(nocoef).rejected.invalid === 48);
     const mixed = good.map((r, i) => i % 2 ? Object.assign({}, r, { source: Object.assign({}, r.source, { gameVersion: '2.0' }) }) : r), gm = P.compareEvents(mixed);

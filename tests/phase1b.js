@@ -6,7 +6,8 @@ const cp = require('child_process'), path = require('path'), fs = require('fs');
 let fail = 0; const chk = (n, ok, d) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (d ? ' — ' + d : '')); if (!ok) fail++; };
 const clone = (x) => JSON.parse(JSON.stringify(x));
 // テスト専用の「実戦報の体裁」の報告(実ゲームのデータではない)
-const realLike = (i, n, model, group) => { const r = P.makeSyntheticEvents(n, 9000 + i, model || { physModel: 'B' }); r.synthetic = false; r.id = 'rpt-' + i; r.groupKey = group || 'grp' + (i % 16);
+const SIDES = require('./sides-helper');
+const realLike = (i, n, model, group) => { const r = P.makeSyntheticEvents(n, 9000 + i, model || { physModel: 'B' }); r.synthetic = false; r.id = 'rpt-' + i; Object.assign(r, SIDES(group != null ? group : i % 16));
   r.source = { region: '日本', season: 'S1', gameVersion: '1.0', collectedAt: '2026-11-29', consent: true, anonymized: true, battleId: 'b' + i }; r.events.forEach(e => { e.statsEffective = true; }); return r; };
 const reals = (n, per, model) => Array.from({ length: n }, (_, i) => realLike(i, per, model));
 const gate = (rs) => P.compareEvents(rs);
@@ -25,7 +26,7 @@ const gate = (rs) => P.compareEvents(rs);
   chk('イベントの8割以上が既出の戦報(部分的な再提出)は重複として除外', gate([one, part]).rejected.duplicate === 1);
   const pad = Array.from({ length: 12 }, (_, i) => Object.assign(clone(one), { id: 'pad' + i, source: Object.assign({}, one.source, { battleId: 'pb' + i }) }));
   const g3 = gate([one, ...pad]); chk('同じ戦報で件数を水増ししても昇格提案は出ない', !g3.models.B.proposeVerified && g3.accepted === 1);
-  const oneGroup = Array.from({ length: 30 }, (_, i) => realLike(100 + i, 20, null, 'same-comp')); const g4 = gate(oneGroup);
+  const oneGroup = Array.from({ length: 30 }, (_, i) => realLike(100 + i, 20, null, 99)); const g4 = gate(oneGroup);
   chk('同じ編成(groupKey)だけの戦報は件数があっても昇格提案しない(独立性)', !g4.models.B.proposeVerified && g4.independent.groups === 1, g4.models.B.status.slice(0, 50));
   chk('独立した戦報が少ない(4件)場合は昇格提案しない', !gate(reals(4, 60)).models.B.proposeVerified);
 

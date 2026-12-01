@@ -18,6 +18,8 @@ function validateReport(r) {
   for (const k of ['region', 'season', 'gameVersion', 'collectedAt']) if (!s[k]) err(`source.${k} が未記入`);
   if (!r.synthetic && s.consent !== true) err('source.consent=true(共有への同意)が必要。同意の無い戦報は取り込めません');
   if (!r.synthetic && s.anonymized !== true) err('source.anonymized=true(名前・一門名・サーバーID等を削除)が必要');
+  if (r.groupKey != null && r.groupKey !== groupId(r)) err('groupKey は編成(sides)から計算される値と一致する必要があります。自己申告の任意の値は使えません(省略可。戦報の編成群は sides から確認します)');
+  if (Array.isArray(r.sides) && !derivedGroup(r)) warns.push('sides の武将情報が不完全(各側3名・名前・兵種・初期兵力・戦法)のため、編成群は確認できません(編成群の数に数えません)');
   const ev = r.events || [];
   if (!Array.isArray(ev)) err('events は配列');
   else ev.forEach((e, i) => {
@@ -85,7 +87,16 @@ function screenReports(reports) {
   });
   return out;
 }
-const groupOf = (r) => r.groupKey || ((r.sides || []).length ? JSON.stringify(r.sides.map(s => (s.units || []).map(u => u.name).sort())) : null); // 編成群が不明なら null(idを編成群の代わりにしない)
+/* 編成群(同じ編成の近似重複を束ねる単位)は、戦報の sides から計算した値だけで確認する。
+ * 任意の groupKey(自己申告のラベル)や不完全な武将情報(名前だけ・人数不足・戦法なし)では確認しない。 */
+const unitComplete = (u) => !!u && typeof u.name === 'string' && u.name.length > 0 && [0, 1, 2, 3].includes(u.type) && isNum(u.troops0) && u.troops0 > 0 && Array.isArray(u.tactics) && u.tactics.length >= 1 && u.tactics.every(t => t != null && String(t) !== '');
+function derivedGroup(r) {
+  if (!r || !Array.isArray(r.sides) || r.sides.length !== 2) return null;
+  for (const s of r.sides) if (!s || !Array.isArray(s.units) || s.units.length !== 3 || !s.units.every(unitComplete)) return null;
+  return JSON.stringify(r.sides.map(s => s.units.map(u => u.name + '[' + u.tactics.map(String).sort().join(',') + ']').sort()).sort());
+}
+const groupOf = (r) => derivedGroup(r); // 不明(不完全)なら null
+const groupId = (r) => { const d = derivedGroup(r); return d ? 'grp-' + hashStr(d).slice(0, 12) : null; };
 // 学習用/検証用の分割: 同じ編成(groupKey)の近似重複を別群に分けない(編成群が不明な戦報はidで振り分けるが、編成群の数には数えない)
 function splitReports(reports, validationRatio, seed) {
   const tr = [], va = [];
@@ -152,8 +163,27 @@ function reportToSim(r, fixtureInfo) {
   }) }));
   return { fx, teams, unresolved: [...new Set(unresolved)] };
 }
+/* 戦報と計算条件の一致確認。一致しない・戦報側が未記載なら「比較不可」(研究用設定などで黙って代用しない)。
+ * 計算条件 fixtureInfo.calc = { tacticLevel(必須:計算に使う戦法Lv), version(任意:計算に使う版), rankUp(既定0), traits(既定[]:計算に反映した特性名) }
+ * 戦報側: units[].tacticLevels(戦法ごと) / source.gameVersion / units[].rankUp / units[].traits(有効だった特性名。無ければ[]を明記) */
+function comparability(r, fixtureInfo) {
+  const calc = (fixtureInfo && fixtureInfo.calc) || {}, why = [];
+  const wantLv = calc.tacticLevel, wantRank = calc.rankUp == null ? 0 : calc.rankUp, wantTr = (calc.traits || []).slice().sort().join(',');
+  if (wantLv == null) why.push('計算側の戦法レベルが指定されていません(calc.tacticLevel)');
+  if (calc.version != null) { const v = r.source && r.source.gameVersion; if (v == null || v === '') why.push('戦報に版(source.gameVersion)の記載がありません'); else if (v !== calc.version) why.push(`版が違います(戦報${v} / 計算${calc.version})`); }
+  (r.sides || []).forEach((s, si) => (s.units || []).forEach((u, ui) => {
+    const at = `${si === 0 ? 'A' : 'B'}${ui}(${u.name})`;
+    if (!Array.isArray(u.tacticLevels) || u.tacticLevels.length !== (u.tactics || []).length) why.push(`${at}: 戦法レベル(tacticLevels)の記載がありません`);
+    else if (wantLv != null && u.tacticLevels.some(l => l !== wantLv)) why.push(`${at}: 戦法レベルが違います(戦報${u.tacticLevels.join('/')} / 計算${wantLv})`);
+    if (u.rankUp == null) why.push(`${at}: 凸数(rankUp)の記載がありません`); else if (u.rankUp !== wantRank) why.push(`${at}: 凸数が違います(戦報${u.rankUp} / 計算${wantRank})`);
+    if (!Array.isArray(u.traits)) why.push(`${at}: 特性(traits)の記載がありません(なしなら[]を明記)`); else if (u.traits.slice().sort().join(',') !== wantTr) why.push(`${at}: 特性が違います(戦報[${u.traits.join(',')}] / 計算[${(calc.traits || []).join(',')}])`);
+  }));
+  return why;
+}
 function compareBattle(r, fixtureInfo, rulesOver, trials) {
   if (!r.sides || r.sides.length !== 2 || !r.result || !r.result.finalTroops) return { comparable: false, reason: 'sides/result.finalTroops がありません' };
+  const mism = comparability(r, fixtureInfo);
+  if (mism.length) return { comparable: false, reason: '計算条件と一致しないため比較不可: ' + mism.slice(0, 6).join(' / ') + (mism.length > 6 ? ` ほか${mism.length - 6}件` : ''), mismatches: mism };
   const sim = reportToSim(r, fixtureInfo);
   if (sim.unresolved.length) return { comparable: false, reason: `未登録/未採用の戦法があり比較できません: ${sim.unresolved.join(', ')}` };
   const rules = E.makeRules(rulesOver), ctx = E.prepare(sim.fx, sim.teams[0], sim.teams[1], rules), n = trials || 400, S = ctx.s;
@@ -178,7 +208,7 @@ function makeSyntheticEvents(n, seed, modelRules) {
   }
   return { schemaVersion: SCHEMA, id: 'synthetic-' + seed, synthetic: true, source: { region: '合成', season: '合成', gameVersion: 'synthetic', collectedAt: '2026-11-29', note: '自己整合テスト用。実ゲームの戦報ではありません' }, events: ev };
 }
-const API = { SCHEMA, GATE, MODELS, validateReport, isSyntheticOrigin, screenReports, fingerprint, compareEvents, splitReports, reportToSim, compareBattle, makeSyntheticEvents };
+const API = { SCHEMA, GATE, MODELS, groupId, derivedGroup, unitComplete, validateReport, isSyntheticOrigin, screenReports, fingerprint, compareEvents, splitReports, reportToSim, comparability, compareBattle, makeSyntheticEvents };
 G.ShinsenReport = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

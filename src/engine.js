@@ -382,6 +382,9 @@ function addTrial(acc, S, R) {
   const ta = S.troops[0] + S.troops[1] + S.troops[2], tb = S.troops[3] + S.troops[4] + S.troops[5];
   acc.fracA += ta / (S.t0[0] + S.t0[1] + S.t0[2]);
   // 目的関数上の1試行の価値: 勝1/敗0/引分は設定(half=0.5, troops=残存兵力比)。ゲーム内ルールではなく採点方針
+  const ok = R && R.objective && R.objective.kind; // 評価目的(採点方針): 既定(無指定/win)は従来どおり
+  if (ok === 'firepower') { acc.val += 1 - tb / (S.t0[3] + S.t0[4] + S.t0[5]); return; } // 与ダメージ重視: 敵の兵力を減らした割合
+  if (ok === 'durability') { acc.val += ta / (S.t0[0] + S.t0[1] + S.t0[2]); return; }   // 耐久重視: 自軍の残存兵力割合
   acc.val += S.winner === 0 ? 1 : S.winner === 1 ? 0 : (R && R.objective && R.objective.draw === 'half' ? 0.5 : (ta + tb > 0 ? ta / (ta + tb) : 0.5));
 }
 function mkCtl(o) {
@@ -493,6 +496,12 @@ function isLegal(fx, team, cons) {
   }
   if (cost > (cons.costLimit != null ? cons.costLimit : fx.costLimit)) return 'コスト超過';
   if (cons.locked) for (const l of cons.locked) if (!gs.has(l)) return '固定枠未使用';
+  if (cons.commander != null && team.u[0].g !== cons.commander) return '大将固定違反';
+  if (cons.troopTypes && !team.u.every(s => cons.troopTypes.includes(fx.generals[s.g].type))) return '兵種指定外';
+  if (cons.requiredTactics || cons.bannedTactics) { const all = new Set(); for (const s of team.u) { all.add(fx.generals[s.g].innate); all.add(s.t[0]); all.add(s.t[1]); }
+    if (cons.bannedTactics) for (const b of cons.bannedTactics) if (all.has(b)) return '使用禁止戦法';
+    if (cons.requiredTactics) for (const r of cons.requiredTactics) if (!all.has(r)) return '必須戦法未使用'; }
+  if (cons.extra) { const e = cons.extra(team, fx); if (e) return e; }
   return null;
 }
 function teamKey(team) { return team.u.map(s => s.g + ':' + s.t[0] + ',' + s.t[1]).join('|'); }
@@ -524,8 +533,8 @@ function genCandidates(fx, n, seed, cons, pools) {
   const gp = (pools && pools.gen) || fx.generals.map(g => g.id), tp = (pools && pools.tac) || extraTacticIds(fx);
   const out = [], seen = new Set(); let tries = 0, max = Math.max(n * 40, 3000);
   while (out.length < n && tries++ < max) {
-    const g3 = ((cons && cons.locked) || []).slice(0, 3); for (let k = 0; g3.length < 3 && k < 200; k++) { const g = gp[(rng() * gp.length) | 0]; if (!g3.includes(g)) g3.push(g); } if (g3.length < 3) continue;
-    const t6 = []; for (let k = 0; t6.length < 6 && k < 400; k++) { const t = tp[(rng() * tp.length) | 0]; if (!t6.includes(t)) t6.push(t); } if (t6.length < 6) continue;
+    const g3 = ((cons && cons.locked) || []).slice(0, 3); if (cons && cons.commander != null) { const ix = g3.indexOf(cons.commander); if (ix > 0) g3.splice(ix, 1); if (ix !== 0) g3.unshift(cons.commander); } for (let k = 0; g3.length < 3 && k < 200; k++) { const g = gp[(rng() * gp.length) | 0]; if (!g3.includes(g)) g3.push(g); } if (g3.length < 3) continue;
+    const t6 = (cons && cons.requiredTactics ? cons.requiredTactics.filter(x => tp.includes(x)) : []).slice(0, 6); for (let k = 0; t6.length < 6 && k < 400; k++) { const t = tp[(rng() * tp.length) | 0]; if (!t6.includes(t)) t6.push(t); } if (t6.length < 6) continue; if (cons && cons.requiredTactics) for (let k = 5; k > 0; k--) { const j = (rng() * (k + 1)) | 0; const x = t6[k]; t6[k] = t6[j]; t6[j] = x; }
     const team = canon([0, 1, 2].map(i => ({ g: g3[i], t: [t6[2 * i], t6[2 * i + 1]] })));
     if (isLegal(fx, team, cons)) continue;
     const k = teamKey(team); if (seen.has(k)) continue; seen.add(k); out.push(team);
@@ -577,7 +586,8 @@ async function evalBlock(fx, rules, cands, enemies, trials, seedBase, ctl, out) 
       per.push(100 * acc.val / acc.n); mergeAcc(tot, acc);
       if (await ctlStep(ctl)) return out;
     }
-    out[ci] = { n: tot.n, w: tot.w.slice(), score: 100 * tot.val / tot.n, per, worst: Math.min(...per), fracA: tot.fracA / tot.n, ev: tot.ev };
+    const stab = rules && rules.objective && rules.objective.kind === 'stability'; // 安定性重視: 平均と最悪相手の平均(採点方針)
+    out[ci] = { n: tot.n, w: tot.w.slice(), score: stab ? 0.5 * (100 * tot.val / tot.n) + 0.5 * Math.min(...per) : 100 * tot.val / tot.n, per, worst: Math.min(...per), fracA: tot.fracA / tot.n, ev: tot.ev };
     if (ctl && ctl.onProgress) ctl.onProgress(ci + 1);
   }
   return out;

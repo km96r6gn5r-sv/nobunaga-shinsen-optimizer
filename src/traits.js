@@ -42,13 +42,22 @@ function attachTraits(catalog, ev, opts) {
   catalog.conflicts = (catalog.conflicts || []).concat(catalog.traitConflicts);
   return log;
 }
-// 兵種ボーナスの二重計上防止: 最大凸で有効な特性の兵種レベル合計と、マスターのtroopBonusを突き合わせる(整合の確認のみ。計算には特性側だけを使う)
+// 兵種ボーナスの二重計上防止: 最大凸で有効な特性の兵種レベル合計と、マスターのtroopBonusを「双方のキー」で突き合わせる(整合の確認のみ。計算には特性側だけを使う)。
+// 兵器は部隊の兵種(足軽/騎兵/弓兵/鉄砲)ではなく兵種レベルの計算に使わないため、比較対象外として明示する(マスター側・特性側のどちらにあっても除外一覧に残す)
+const NON_TROOP = { '兵器': '兵器は部隊の兵種ではなく、兵種レベルによる能力値補正の計算に使わないため比較対象外' };
 function checkTroopBonus(cg) {
   const maxRank = cg.traitData.rankRules.max, sum = {};
   for (const t of activeTraits(cg.traitData.traits, maxRank, cg.traitData.rankRules)) if (t.kind === 'troop_level') for (const ty of t.params.types) sum[ty] = (sum[ty] || 0) + t.params.levels;
-  const master = cg.aptitude || {}, diffs = [];
-  for (const ty of Object.keys(master)) if ((sum[ty] || 0) !== master[ty]) diffs.push(`${ty}: マスター${master[ty]} / 特性(最大凸)${sum[ty] || 0}`);
-  return { general: cg.name, traitLevels: sum, masterTroopBonus: master, consistent: !diffs.length, diffs, note: '計算には特性(凸数で有効なもの)だけを使い、マスターのtroopBonusは二重に加えない' };
+  const master = cg.aptitude || {}, keys = [...new Set([...Object.keys(master), ...Object.keys(sum)])], diffs = [], excluded = [];
+  for (const k of keys) {
+    const m = master[k], s = sum[k];
+    if (NON_TROOP[k]) { excluded.push({ type: k, master: m == null ? null : m, traits: s == null ? null : s, reason: NON_TROOP[k] }); continue; }
+    if (TYPE[k] == null) { diffs.push(`${k}: 未知の兵種キー(マスター${m == null ? 'なし' : m} / 特性${s == null ? 'なし' : s})`); continue; }
+    if (m == null && s != null) diffs.push(`${k}: 特性のみ(特性(最大凸)${s} / マスターに記載なし)`);
+    else if (m != null && s == null) diffs.push(`${k}: マスターのみ(マスター${m} / 特性(最大凸)に記載なし)`);
+    else if (m !== s) diffs.push(`${k}: 値が違う(マスター${m} / 特性(最大凸)${s})`);
+  }
+  return { general: cg.name, traitLevels: sum, masterTroopBonus: master, consistent: !diffs.length, diffs, excluded, comparedKeys: keys.filter(k => TYPE[k] != null), note: '計算には特性(凸数で有効なもの)だけを使い、マスターのtroopBonusは二重に加えない。比較は双方のキーの和集合で行う' };
 }
 // 配分点(候補規則): Lv10ごとに10点+凸ごとに10点(+特性による追加)、通常の上限100(特性による追加点は上限の例外かが未確認のため別枠で表示)
 function allocationPoints(level, rankUp, activeList, rules) {
@@ -110,7 +119,7 @@ function compileTraits(g, rank, opts) {
   }
   return { fx, reacts, assumptions: [...assumptions], summary };
 }
-const API = { DEFAULT_RANKS, validateTraitsEvidence, activeTraits, attachTraits, checkTroopBonus, allocationPoints, compileTrait, compileTraits, TRAIT_UNSUPPORTED };
+const API = { NON_TROOP, DEFAULT_RANKS, validateTraitsEvidence, activeTraits, attachTraits, checkTroopBonus, allocationPoints, compileTrait, compileTraits, TRAIT_UNSUPPORTED };
 G.ShinsenTraits = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

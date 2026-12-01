@@ -1,0 +1,1549 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data: blob:">
+<title>真戦 入力基盤 第5工程</title>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--ink:#1f2a33;--mut:#5a6b78;--line:#cfdae1;--acc:#176587;--ok:#1b7a3a;--ng:#a02b2b}
+@media(prefers-color-scheme:dark){:root{--bg:#12191f;--card:#1b252d;--ink:#e4ecf1;--mut:#9bb0be;--line:#33444f;--acc:#6bb8d6;--ok:#6fd08c;--ng:#ff8c8c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Hiragino Sans",sans-serif}
+header{padding:1rem 16px;background:#172c3a;color:#fff}header h1{font-size:1.2rem;margin:.2rem 0}header p{margin:.2rem 0;font-size:.85rem;color:#cfe0e8}
+main{max-width:980px;margin:auto;padding:12px 16px 40px}section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0;overflow-x:auto}
+h2{font-size:1.05rem;margin:0 0 .5rem;color:var(--acc)}h3{font-size:.95rem;margin:.8rem 0 .3rem}.warn{border-left:4px solid var(--ng);padding:.5rem .8rem;background:rgba(160,43,43,.08);font-size:.9rem}
+textarea,select,input{width:100%;font:13px/1.5 ui-monospace,monospace;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+select,input{font:inherit}input[type=checkbox]{width:auto}label{display:block;font-size:.8rem;color:var(--mut)}
+.row{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px;margin:.4rem 0}.lv{grid-template-columns:repeat(5,1fr)}
+button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;margin:3px 3px 3px 0}button.sub{background:transparent;color:var(--acc)}button:disabled{opacity:.5}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:.82rem}td,th{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top;word-break:break-word}
+.ok{color:var(--ok)}.ng{color:var(--ng)}.small{font-size:.8rem;color:var(--mut)}.out{margin-top:.5rem;font-size:.9rem;white-space:pre-wrap}
+</style></head><body>
+<header><p>第5工程｜入力基盤</p><h1>所持・戦法データ・戦報・編成条件（端末内で完結）</h1><p id="info"></p></header>
+<main>
+<section><div class="warn"><b>プライバシー：</b>このページは外部通信をしません(CSPで通信を禁止)。所持データ・戦法データはこの端末のブラウザ内(localStorage)とダウンロードしたファイルにだけ保存されます。共有できるのは「戦報の書き出し(匿名化済み)」だけで、所持データは共有機能がありません。入力した値はすべて<b>未検証</b>で、計算式の昇格には使いません。空欄=<b>不明</b>(0とは別。不明な項目で計算しません)。</div></section>
+
+<section><h2>1. 所持管理</h2>
+<div class="row"><div><label>部隊コスト上限(不明は空欄)</label><input id="hCost" inputmode="numeric"></div><div><label>施設レベル</label><input id="hFac" inputmode="numeric"></div>
+<div><label>兵種Lv 足軽</label><input id="hT0" inputmode="numeric"></div><div><label>騎兵</label><input id="hT1" inputmode="numeric"></div><div><label>弓兵</label><input id="hT2" inputmode="numeric"></div><div><label>鉄砲</label><input id="hT3" inputmode="numeric"></div></div>
+<button id="hApplyG" class="sub">上の設定を反映</button>
+<h3>武将(1人ずつ個別設定)</h3>
+<div class="row"><div><label>武将名</label><input id="gName"></div><div><label>所持</label><select id="gOwned"><option value="">不明</option><option value="1">所持</option><option value="0">未所持</option></select></div>
+<div><label>武将Lv</label><input id="gLv" inputmode="numeric"></div><div><label>凸数</label><input id="gRank" inputmode="numeric"></div>
+<div><label>覚醒</label><select id="gAwk"><option value="">不明</option><option value="1">済</option><option value="0">未</option></select></div><div><label>解放済み戦法枠</label><input id="gSlots" inputmode="numeric"></div></div>
+<div class="row"><div><label>基礎 武力</label><input id="gS0" inputmode="decimal"></div><div><label>防御</label><input id="gS1" inputmode="decimal"></div><div><label>知略</label><input id="gS2" inputmode="decimal"></div><div><label>速度</label><input id="gS3" inputmode="decimal"></div>
+<div><label>振り分け 武力</label><input id="gA0" inputmode="decimal"></div><div><label>防御</label><input id="gA1" inputmode="decimal"></div><div><label>知略</label><input id="gA2" inputmode="decimal"></div><div><label>速度</label><input id="gA3" inputmode="decimal"></div></div>
+<div class="row"><div><label>装備(カンマ区切り。空=不明)</label><input id="gEq"></div><div><label>特技(カンマ区切り。空=不明)</label><input id="gSk"></div><div><label>所持戦法 名前:Lv(カンマ区切り 例 〇〇:5)</label><input id="gTac"></div></div>
+<button id="gSave">この武将を保存</button><button id="gLoad" class="sub">名前から読み込み</button><button id="gDel" class="sub">この武将を削除</button>
+<div id="hOut" class="out"></div><table id="hTable"></table>
+<button id="hDl" class="sub">所持データをダウンロード</button><label class="small">読み込み(JSON): <input type="file" id="hFile" accept=".json,application/json"></label></section>
+
+<section><h2>2. 戦法データ管理</h2>
+<div class="row"><div><label>戦法名</label><input id="tName"></div><div><label>パラメータ</label><select id="tParam"></select></div><div><label>地域</label><input id="tReg"></div><div><label>シーズン</label><input id="tSea"></div><div><label>調整版</label><input id="tVer" placeholder="例 current / earlier"></div><div><label>出典</label><select id="tSrc"></select></div></div>
+<div class="row"><div><label>新しい出典ID</label><input id="sId"></div><div><label>出典の説明</label><input id="sLabel"></div></div><button id="sAdd" class="sub">出典を追加</button>
+<label class="small">確認画像(この端末内で読み込み、名前とハッシュだけ保存。画像は送信されません): <input type="file" id="sImg" accept="image/*"></label>
+<h3>Lv1〜10(掲載のあるレベルだけ入力。空欄は未掲載で、補間しません)</h3><div class="row lv" id="tLv"></div>
+<button id="tPut">値を登録</button><div id="tOut" class="out"></div><table id="tTable"></table>
+<button id="tDl" class="sub">戦法データをダウンロード</button><label class="small">読み込み(JSON): <input type="file" id="tFile" accept=".json,application/json"></label></section>
+
+<section><h2>3. 戦報登録</h2>
+<div class="row"><div><label>地域</label><input id="rReg"></div><div><label>シーズン</label><input id="rSea"></div><div><label>ゲーム版</label><input id="rVer"></div><div><label>収集日</label><input id="rDate" placeholder="2026-12-01"></div><div><label>戦闘ID(任意)</label><input id="rBid"></div><div><label>共有への同意</label><select id="rCons"><option value="0">いいえ</option><option value="1">はい</option></select></div></div>
+<label>戦報JSON(report-0.1。1件・配列・書き出しファイル)を貼り付け、または下のファイルを複数選択</label><textarea id="rText" rows="5"></textarea>
+<input type="file" id="rFiles" accept=".json,application/json" multiple>
+<button id="rImport">読み込む</button><button id="rBundle" class="sub">匿名化して書き出し(ready のみ)</button><button id="rShare" class="sub">共有シートで送る</button><button id="rTpl" class="sub">ひな形を入力欄に出す</button>
+<div id="rOut" class="out"></div><table id="rTable"></table></section>
+
+<section><h2>4. 編成条件</h2>
+<p class="small">条件は武将名・戦法名をカンマ区切りで指定。所持データがあれば、所持が確認できたものだけを使います。ここでは合成の世界(架空)で条件を満たす候補を確認します。実データでの探索は検証ラボ側で行います(未接続)。</p>
+<div class="row"><div><label>必須の武将</label><input id="cReqG"></div><div><label>使用禁止の武将</label><input id="cBanG"></div><div><label>大将固定</label><input id="cCmd"></div><div><label>必須の戦法</label><input id="cReqT"></div><div><label>使用禁止の戦法</label><input id="cBanT"></div><div><label>兵種(足軽,騎兵…)</label><input id="cTy"></div><div><label>コスト上限</label><input id="cCost"></div><div><label>評価目的</label><select id="cObj"></select></div><div><label>使う所持データ</label><select id="cUse"><option value="0">使わない(合成の世界全体)</option><option value="1">所持データで絞る</option></select></div><div><label>部隊数(重複なし)</label><input id="cN" value="1"></div></div>
+<button id="cRun">条件を確認して候補を作る</button><div id="cOut" class="out"></div></section>
+
+<section><h2>5. 性能測定(iPhone Safari 向け)</h2>
+<p class="small">合成の世界で戦闘計算・候補生成を測ります(端末の速度の確認用)。結果はJSONでコピーできます。</p>
+<button id="pRun">測定する</button><button id="pCopy" class="sub">結果をコピー</button><div id="pOut" class="out"></div><textarea id="pText" rows="6" readonly></textarea></section>
+</main>
+<script>/* 真戦 編成最適化エンジン bench-v0.1
+ * 合成データ(synthetic-v1)による性能検証用コア。実ゲームの式の再現を主張しない。
+ * 未確認の係数はすべて DEFAULT_RULES / LEDGER に集約し、差し替え可能。 */
+(function (G) {
+'use strict';
+const ENGINE_VERSION = 'bench-v0.1', FIXTURE_VERSION = 'synthetic-v1';
+const now = (typeof performance !== 'undefined' && performance.now) ? () => performance.now()
+  : () => Number(process.hrtime.bigint()) / 1e6;
+
+/* ---------- 乱数 ---------- */
+function hash32(a, b) {
+  let h = (a ^ 0x9e3779b9) >>> 0;
+  h = Math.imul(h ^ (b >>> 0), 0x85ebca6b); h ^= h >>> 13;
+  h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return h >>> 0;
+}
+function mulberry(seed) {
+  let s = seed >>> 0;
+  return function () {
+    s = (s + 0x6D2B79F5) >>> 0; let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ---------- 根拠台帳(v0.2) と暫定ルール ---------- */
+const SRC = {
+  compat: 'sanguo-zhi.com/entry/heishu-aisho-keisu-jissoku (2026/7/11, 22戦)',
+  floor: 'sanguo-zhi.com/entry/damage-01 (2026/7/5-7更新, 約990戦)',
+  modelA: 'note.com/nobunaga_shinsen/n/ned2ac663bf01 (2026/4/14 公開部分)',
+  injury: 'sanguo-zhi.com/entry/damage-02 (2026/7/7)',
+};
+const T3 = '第三者実測', AS = '設計上の仮定', UN = '未確認';
+function L(id, value, tier, source, cond, note) {
+  return { status: tier === T3 ? 'measured-unverified' : tier === AS ? 'assumption' : 'unverified', verified: false, id, value, tier, region: '日本(記事の対象版・地域は未確認)', version: '未確認', source, surveyed: '2026-11-29', condition: cond, note: note || '' };
+}
+const LEDGER = [
+  L('compat.adv', 1.125, T3, SRC.compat, '中立比・バフなし', '公式値ではない。バフ併用/地域/版差は未確認'),
+  L('compat.dis', 0.875, T3, SRC.compat, '中立比・バフなし', '同上'),
+  L('compat.onStrat', false, UN, '-', '計略への兵種相性適用', '未確認のため既定は適用しない'),
+  L('modelA.kAttr', 1.37, T3, SRC.modelA, '簡易近似', '近似式。適用範囲未検証'),
+  L('modelA.kTroops', 0.037, T3, SRC.modelA, '簡易近似', ''),
+  L('modelA.c', 175, T3, SRC.modelA, '簡易近似', '最低保証ではない(v0.2)'),
+  L('modelB.floorN', 18.75, T3, SRC.floor, '兵1000・通常攻撃', '1点のみ。兵力依存は線形と仮定(AS)'),
+  L('modelB.floorT', 20.5, T3, SRC.floor, '兵1000・兵刃戦法(倍率前)', '1点のみ。線形と仮定(AS)'),
+  L('modelB.kTroops/kAttr', '0.037/1.37', AS, '-', 'モデルAの係数を構造確認用に流用', '未解明。要フィッティング'),
+  L('modelS1(計略).*', 'kInt1.2/kTroops0.03/c0', AS, '-', '計略専用モデルの置き場', '数値は合成の仮置き。三國志の係数を確定値にしない(v0.2)'),
+  L('rand.amp', 0.045, T3, SRC.floor, '約±4〜5%', '分布・加算/乗算は未確認。mul/add/none切替可'),
+  L('round.at', 'final', AS, '-', '丸め時点', '切替可'),
+  L('stack', 'add', AS, '-', '同種バフの合成方式', '効果ごとに異なる可能性。add/mul切替可'),
+  L('injury.instantDead', 0.104, T3, SRC.injury, '即時戦死率(負傷89.6%)', '別推定あり。条件依存'),
+  L('injury.woundDecay', 0, UN, '-', '負傷→戦死の経時変化', '変化の存在のみ報告。既定0'),
+  L('heal.kInt/kTroops', '1.02/0.10', T3, SRC.injury, '回復=率×(1.02×知略+兵力関数)', '兵力関数は低兵力帯のみ。参照兵力(自/対象)は未確認→発動者の現在兵力と仮定'),
+  L('turn.max', 8, AS, '-', '標準模擬戦', ''),
+  L('turn.order', 'speed降順・同値はスロット順', AS, '-', '行動順', '速度同値・割込は未確認'),
+  L('duration', 'exp=付与ターン+n-1', AS, '-', '持続ターンの数え方', '未確認'),
+  L('prebattle.order', '戦法枠(固有→追加1→追加2)×武将順', AS, '-', '開戦前効果の判定順', '付与時スナップショットで参照(v0.2黒田官兵衛例の構造)'),
+  L('objective.draw', 'troops', AS, '-', '探索スコア上の引分の価値(勝1/敗0/引分=残存兵力比。half=0.5も選択可)', 'ゲームの勝敗ルールではなく採点方針。v0.1の「引分の価値」を可変にした'),
+  L('win', '大将兵力0で終了/8T終了で引分', AS, '-', '勝敗', '例外・同時処理は未確認'),
+];
+const DEFAULT_RULES = {
+  maxTurns: 8, physModel: 'B', stratModel: 'S1',
+  compat: { adv: 1.125, dis: 0.875, onStrat: false },
+  rand: { mode: 'mul', amp: 0.045, abs: 8 },
+  round: { mode: 'floor', at: 'final' },
+  stack: 'add',
+  injury: { instantDead: 0.104, woundDecay: 0, end: null },
+  heal: { kInt: 1.02, kTroops: 0.10, curve: null },
+  level: { mode: 'none', points: [] },
+  order: 'slot',
+  modelA: { kAttr: 1.37, kTroops: 0.037, c: 175 },
+  modelB: { floorN: 18.75, floorT: 20.5, floorRef: 1000, floorMin: 0, kTroops: 0.037, kAttr: 1.37 },
+  modelS1: { kInt: 1.2, kTroops: 0.03, c: 0 },
+  objective: { draw: 'troops' },
+};
+function mergeDeep(a, b) {
+  if (!b) return a;
+  const o = Array.isArray(a) ? a.slice() : Object.assign({}, a);
+  for (const k in b) o[k] = (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k]) && a[k] && typeof a[k] === 'object') ? mergeDeep(a[k], b[k]) : b[k];
+  return o;
+}
+function makeRules(over) { return mergeDeep(DEFAULT_RULES, over); }
+
+/* ---------- 定数 ---------- */
+const A_ATK = 0, A_DEF = 1, A_INT = 2, A_SPD = 3, A_DEALT = 4, A_TAKEN = 5, A_REGEN = 6, A_STUN = 7, A_DISARM = 8, A_SILENCE = 9, A_RATE = 10, A_DODGE = 11, A_DOT = 12, A_NEXT = 13, A_DEALT_P = 14, A_DEALT_S = 15, A_TAKEN_P = 16, A_TAKEN_S = 17; // 13〜17: 研究モード用(次の被ダメージ軽減・兵刃/計略別の与被ダメージ補正) // 11/12: 研究モード用の候補効果(回避・継続ダメージ)
+const STATE = { stun: A_STUN, disarm: A_DISARM, silence: A_SILENCE };
+const K_PASSIVE = 0, K_ACTIVE = 1, K_PREP = 2, K_PURSUIT = 3, K_TURN = 4; // K_TURN: 毎ターン自身の行動前に判定(研究モード用)
+const NB = 10; // 1武将あたりのバフ枠
+
+/* ---------- 戦闘状態 ---------- */
+function newState() {
+  return {
+    troops: new Float64Array(6), wounded: new Float64Array(6), dead: new Float64Array(6),
+    dealt: new Float64Array(6), taken: new Float64Array(6), healed: new Float64Array(6), ew: new Float64Array(6),
+    t0: new Float64Array(6), base: new Float64Array(24), type: new Int8Array(6), level: new Float64Array(6),
+    bAttr: new Int8Array(6 * NB), bKey: new Int32Array(6 * NB), bAmt: new Float64Array(6 * NB), bExp: new Int16Array(6 * NB), bFrom: new Int16Array(6 * NB), bSrc: new Int8Array(6 * NB), lastTgt: new Int8Array(6), hasDodge: false, hasDot: false, hasNext: false, hasKindPct: false, noConsume: false,
+    bStk: new Int8Array(6 * NB), tl: new Uint8Array(36), didNormal: new Int8Array(6), hitNormal: new Int8Array(6), flag: new Uint8Array(6), once: new Uint8Array(18), depth: 0, depthCut: 0, evp: null, sets: null,
+    prep: new Int8Array(18), cd: new Int8Array(18), ord: new Int8Array(6), tt: new Int8Array(6), tmp: new Int8Array(6),
+    events: 0, unsup: 0, viol: 0, winner: 2, turns: 0, cs: 0,
+  };
+}
+function effAttr(S, u, a, turn) {
+  let v = S.base[u * 4 + a];
+  for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === a && S.bExp[j] >= turn) v += S.bAmt[j];
+  return v;
+}
+function pct(S, R, u, a, turn) {
+  let s = 0, p = 1;
+  const mul = R.stack === 'mul';
+  for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === a && S.bExp[j] >= turn) { if (mul) p *= 1 + S.bAmt[j]; else s += S.bAmt[j]; }
+  return mul ? p - 1 : s;
+}
+function hasState(S, u, a, turn) {
+  for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === a && S.bExp[j] >= turn) return true;
+  return false;
+}
+function applyBuff(S, u, key, attr, amt, exp, turn, from, src) {
+  let slot = -1, free = -1, minK = -1, minE = 1e9;
+  for (let k = u * NB, e = k + NB; k < e; k++) {
+    if (S.bKey[k] === key && S.bAttr[k] === attr) { slot = k; break; }
+    if (S.bExp[k] < turn) { if (free < 0) free = k; } else if (S.bExp[k] < minE) { minE = S.bExp[k]; minK = k; }
+  }
+  if (slot < 0) slot = free >= 0 ? free : minK;
+  S.bKey[slot] = key; S.bAttr[slot] = attr; S.bAmt[slot] = amt; S.bExp[slot] = exp; S.bFrom[slot] = from || 0; S.bSrc[slot] = src == null ? -1 : src; if (attr >= A_DODGE) { if (attr === A_DODGE) S.hasDodge = true; else if (attr === A_DOT) S.hasDot = true; else if (attr === A_NEXT) S.hasNext = true; else if (attr >= A_DEALT_P) S.hasKindPct = true; } S.bStk[slot] = 1;
+}
+function levelMult(R, L) { // 武将レベルによる属性項の補正。level未指定/modeがnoneなら1(基準と同一)
+  if (!L || !R.level || R.level.mode !== 'linear' || !R.level.points.length) return 1;
+  const p = R.level.points; if (L <= p[0][0]) return p[0][1]; if (L >= p[p.length - 1][0]) return p[p.length - 1][1];
+  for (let i = 1; i < p.length; i++) if (L <= p[i][0]) return p[i - 1][1] + (p[i][1] - p[i - 1][1]) * (L - p[i - 1][0]) / (p[i][0] - p[i - 1][0]);
+  return 1;
+}
+function healTroops(R, T) { // 回復式の兵力項。curve指定時は折れ線補間(最終点より先は外挿しない)、無ければ基準の線形
+  const c = R.heal.curve; if (!c || !c.length) return R.heal.kTroops * T;
+  if (T <= c[0][0]) return c[0][1] * (c[0][0] ? T / c[0][0] : 1); if (T >= c[c.length - 1][0]) return c[c.length - 1][1];
+  for (let i = 1; i < c.length; i++) if (T <= c[i][0]) return c[i - 1][1] + (c[i][1] - c[i - 1][1]) * (T - c[i - 1][0]) / (c[i][0] - c[i - 1][0]);
+  return 0;
+}
+function rnd(R, x) { return R.round.mode === 'floor' ? Math.floor(x) : R.round.mode === 'round' ? Math.round(x) : x; }
+
+/* kind: 0=通常攻撃 1=兵刃戦法 2=計略 */
+function dmg(S, R, src, dst, kind, coef, rng, turn) {
+  const tr = S.troops[src];
+  let base;
+  if (kind === 2) {
+    const m = R.modelS1;
+    base = m.kInt * (effAttr(S, src, A_INT, turn) - effAttr(S, dst, A_INT, turn)) + m.kTroops * tr + m.c;
+  } else {
+    const diff = effAttr(S, src, A_ATK, turn) - effAttr(S, dst, A_DEF, turn);
+    const lm = R.level.mode === 'none' ? 1 : levelMult(R, S.level[src]);
+    if (R.physModel === 'A') { const m = R.modelA; base = m.kAttr * diff * lm + m.kTroops * tr + m.c; }
+    else { const m = R.modelB; let fl = (kind === 0 ? m.floorN : m.floorT) * tr / m.floorRef; if (kind === 0 && m.floorMin && fl < m.floorMin) fl = m.floorMin; base = fl + Math.max(0, m.kTroops * tr + m.kAttr * diff * lm); }
+  }
+  if (base < 0) base = 0;
+  if (R.round.at === 'base+final') base = rnd(R, base);
+  let d = base * coef * (1 + pct(S, R, src, A_DEALT, turn)) * (1 + pct(S, R, dst, A_TAKEN, turn));
+  if (S.hasKindPct) { const ph = kind !== 2; d *= (1 + pct(S, R, src, ph ? A_DEALT_P : A_DEALT_S, turn)) * (1 + pct(S, R, dst, ph ? A_TAKEN_P : A_TAKEN_S, turn)); } // 兵刃/計略別の補正は別係数として乗算(合成順は未確認の仮定)
+  if (S.hasNext && !S.noConsume) for (let j = dst * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_NEXT && S.bExp[j] >= turn) { d *= 1 + S.bAmt[j]; S.bExp[j] = -1; break; } // 次の被ダメージ軽減: 1回で消費
+  if (kind !== 2 || R.compat.onStrat) {
+    const ts = S.type[src], td = S.type[dst];
+    if (td === (ts + 1) % 4) d *= R.compat.adv; else if (ts === (td + 1) % 4) d *= R.compat.dis;
+  }
+  if (R.rand.mode === 'mul') d *= 1 + (rng() * 2 - 1) * R.rand.amp;
+  else if (R.rand.mode === 'add') d += (rng() * 2 - 1) * R.rand.abs;
+  if (R.round.at !== 'none') d = rnd(R, d);
+  return d < 0 ? 0 : d;
+}
+function applyDamage(S, R, src, dst, d) {
+  const L = d > S.troops[dst] ? S.troops[dst] : d;
+  S.troops[dst] -= L;
+  const dd = Math.round(L * R.injury.instantDead);
+  S.dead[dst] += dd; S.wounded[dst] += L - dd; S.ew[dst] += L - dd;
+  S.dealt[src] += L; S.taken[dst] += L;
+  return L;
+}
+function doHeal(S, t, amount) {
+  let h = Math.floor(amount); if (h > S.wounded[t]) h = S.wounded[t]; if (h < 0) h = 0;
+  S.wounded[t] -= h; S.troops[t] += h; S.healed[t] += h; return h;
+}
+function dodged(S, t, turn, rng) { // 回避(候補): 有効な回避率の合計で判定。回避率が無ければ乱数を消費しない(既定の結果は不変)
+  if (!S.hasDodge) return false; let c = 0; for (let j = t * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_DODGE && S.bExp[j] >= turn && S.bFrom[j] <= turn) c += S.bAmt[j];
+  return c > 0 && rng() < c;
+}
+function pickTargets(S, u, tg, rng) {
+  const side = u < 3 ? 0 : 3, foe = u < 3 ? 3 : 0;
+  let n = 0;
+  if (tg === 'self') { S.tt[0] = u; return 1; }
+  if (tg === 'evA' || tg === 'evB') { const x = S.evp ? (tg === 'evA' ? S.evp.a : S.evp.b) : -1; if (x >= 0 && S.troops[x] > 0) { S.tt[0] = x; return 1; } return 0; } // イベントの当事者(対象集合)
+  if (tg.length > 4 && tg.charCodeAt(3) === 58 && tg.startsWith('set:')) { const arr = S.sets && S.sets[tg.slice(4)]; let m = 0; if (arr) for (const x of arr) if (S.troops[x] > 0) S.tt[m++] = x; return m; } // 保存済みの対象集合
+  if (tg === 'same') { const x = S.lastTgt[u]; if (x >= 0 && S.troops[x] > 0) { S.tt[0] = x; return 1; } return 0; } // 直前の通常攻撃の対象(候補)
+  const lo = (tg[0] === 'a') ? side : foe;
+  for (let i = lo; i < lo + 3; i++) if (S.troops[i] > 0) S.tmp[n++] = i;
+  if (n === 0) return 0;
+  if (tg === 'e3' || tg === 'aAll') { for (let i = 0; i < n; i++) S.tt[i] = S.tmp[i]; return n; }
+  if (tg === 'e1' || tg === 'a1') { S.tt[0] = S.tmp[(rng() * n) | 0]; return 1; }
+  if (tg === 'e2' || tg === 'a2') {
+    if (n <= 2) { for (let i = 0; i < n; i++) S.tt[i] = S.tmp[i]; return n; }
+    const x = (rng() * 3) | 0; let y = (rng() * 2) | 0; if (y >= x) y++;
+    S.tt[0] = S.tmp[x]; S.tt[1] = S.tmp[y]; return 2;
+  }
+  return 0;
+}
+function over(S) { return S.troops[0] <= 0 || S.troops[3] <= 0; }
+
+function fire(S, ctx, u, tac, turn, rng, log) {
+  const R = ctx.rules, prevSets = S.sets; S.sets = null; // 対象集合は1回の発動の中だけ有効
+  if (S.troops[u] <= 0) S.viol++;
+  for (let i = 0; i < tac.fx.length; i++) {
+    const e = tac.fx[i]; S.events++;
+    const key = tac.id * 4 + i + 1;
+    if (e.t === 'unsup') { S.unsup++; if (log) log.push([turn, u, tac.id, i, 'unsup', [], 0]); continue; }
+    const c = (e.cc != null && (u === 0 || u === 3)) ? e.cc : e.c; // 大将技: 大将(0/3番)のときだけ倍率を置換(候補)
+    const n = pickTargets(S, u, e.allp && rng() < e.allp ? 'aAll' : e.tg, rng); // allp: 全体になる確率(候補)
+    if (e.save) (S.sets || (S.sets = {}))[e.save] = Array.prototype.slice.call(S.tt, 0, e.saveFirst ? Math.min(1, n) : n); // saveFirst: 最初の対象だけを保存(初撃の対象)
+    for (let j = 0; j < n; j++) {
+      const t = S.tt[j]; let val = 0;
+      if (S.troops[t] <= 0 && e.t !== 'buff' && e.t !== 'state' && e.t !== 'rate' && e.t !== 'rest') continue;
+      switch (e.t) {
+        case 'phys': case 'strat':
+          if (S.hasDodge && dodged(S, t, turn, rng)) { val = 0; break; }
+          val = applyDamage(S, R, u, t, dmg(S, R, u, t, e.t === 'phys' ? 1 : 2, c, rng, turn)); if (ctx.hasEvents && val > 0) emit(S, ctx, 'damage-taken', t, u, val, e.t === 'phys' ? 1 : 2, rng, log, turn); break;
+        case 'dot': { // 継続ダメージ(候補): 付与時に1回分を計算して固定(スナップショット)、各ターン終了時に与える
+          S.noConsume = true; const amt = dmg(S, R, u, t, e.dk === 'phys' ? 1 : 2, c, rng, turn); S.noConsume = false; val = amt;
+          applyBuff(S, t, key, A_DOT, amt, turn + e.turns - 1, turn, 0, u); break; }
+        case 'heal':
+          { const amt = c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u])); val = doHeal(S, t, amt); if (ctx.hasEvents) emit(S, ctx, 'heal-executed', u, t, val, Math.floor(amt) - val, rng, log, turn); } break;
+        case 'rest': { // 休養型: 付与時の値をスナップショット
+          val = Math.floor(c * (R.heal.kInt * effAttr(S, u, A_INT, turn) + healTroops(R, S.troops[u])));
+          applyBuff(S, t, key, A_REGEN, val, e.from ? e.from + e.turns - 1 : turn + e.turns - 1, turn, e.from || 0); break; } // from: 開始ターン(候補)
+        case 'buff':
+          val = e.ref != null ? e.f * effAttr(S, u, e.ref, turn) : e.v; // ref: 付与時スナップショット
+          applyBuff(S, t, key, e.a, val, e.turns >= 99 ? 99 : turn + e.turns - 1, turn); break;
+        case 'threshold-loss': { const k = u * 6 + t; if (!S.tl[k] && S.troops[t] / S.t0[t] < e.th) { S.tl[k] = 1; val = applyDamage(S, R, u, t, Math.floor(rng() * e.mx * S.t0[t])); } break; } // 閾値を初めて下回った敵に最大兵力の0〜mx(研究用)
+        case 'flag': S.flag[t] = 1; val = 1; break; // 条件成立の記録(例: 敵総兵力が初めて閾値を下回った)
+        case 'stack': { // スタックする能力低下: 1層ごとに付与時の基礎値のv倍(負)。最大max層、再付与で層が増え期間は更新
+          const per = S.base[t * 4 + e.a] * e.v, exp = e.turns >= 99 ? 99 : turn + e.turns - 1; let k = -1;
+          for (let q = t * NB, z = q + NB; q < z; q++) if (S.bKey[q] === key && S.bAttr[q] === e.a && S.bExp[q] >= turn) { k = q; break; }
+          if (k >= 0) { if (S.bStk[k] < e.max) S.bStk[k]++; S.bAmt[k] = per * S.bStk[k]; S.bExp[k] = exp; val = S.bStk[k]; } else { applyBuff(S, t, key, e.a, per, exp, turn); val = 1; } break; }
+        case 'statpct': val = S.base[t * 4 + e.a] * e.v; applyBuff(S, t, key, e.a, val, e.turns >= 99 ? 99 : turn + e.turns - 1, turn); break; // 能力のv倍(%補正)を付与時に固定
+        case 'next': val = e.v; applyBuff(S, t, key, A_NEXT, e.v, e.turns >= 99 ? 99 : turn + e.turns - 1, turn); break; // 次の被ダメージだけ軽減(消費型)
+        case 'loss': { // 直接の兵力損失(負傷配分は通常のダメージと同じ)。of: max=最大兵力のpct / heal=直前の実回復量のpct(上限capOwn×自軍最大兵力) / randmax=最大兵力の0〜pct
+          let amt = e.of === 'heal' ? Math.min(e.pct * (S.evp ? S.evp.c : 0), (e.capOwn || 1) * S.t0[u]) : e.of === 'randmax' ? rng() * e.pct * S.t0[t] : e.pct * S.t0[t];
+          val = applyDamage(S, R, u, t, Math.floor(amt)); break; }
+        case 'state': val = 1; applyBuff(S, t, key, STATE[e.s], 1, turn + e.turns - 1, turn); break;
+        case 'rate': val = e.v; applyBuff(S, t, key, A_RATE, e.v, turn + e.turns - 1, turn); break;
+      }
+      if (log) log.push([turn, u, tac.id, i, e.t, t, val]);
+    }
+  }
+  S.sets = prevSets;
+}
+// イベントの発行(研究モード): 所有者を番号順・枠順に走査して反応を決定的に処理。連鎖は reactionDepth(既定2)で打ち切り
+function emit(S, ctx, ev, a, b, c, d, rng, log, turn) {
+  if (S.depth >= (ctx.rules.reactionDepth == null ? 2 : ctx.rules.reactionDepth)) { S.depthCut++; return; }
+  S.depth++; const sv = S.evp; S.evp = { a, b, c, d, turn };
+  for (let u = 0; u < 6; u++) {
+    const rs = ctx.react[u]; if (!rs || S.troops[u] <= 0) continue;
+    for (let k = 0; k < rs.length; k++) {
+      const r = rs[k]; if (r.ev !== ev) continue;
+      if (r.scope === 'self' ? a !== u : r.scope === 'side' ? (a < 3) !== (u < 3) : r.scope === 'srcself' ? b !== u : false) continue;
+      if (r.startTurn && turn < r.startTurn) continue; if (r.needFlag && !S.flag[u]) continue; if (r.once && S.once[u * 3 + r.slot]) continue;
+      if (r.kindOnly != null && d !== r.kindOnly) continue; if (r.requireHit && !c) continue;
+      if (r.cond && !r.cond(S, u)) continue;
+      const ch = (r.chanceCmd !== undefined && (u === 0 || u === 3)) ? r.chanceCmd : r.chance;
+      if (ch != null && !(rng() < ch)) continue;
+      if (r.once) S.once[u * 3 + r.slot] = 1;
+      fire(S, ctx, u, r.def, turn, rng, log); if (log) log.push([turn, u, r.def.id, -1, 'react:' + ev, a, 0]);
+    }
+  }
+  S.depth--; S.evp = sv;
+}
+function tacRate(S, u, tac, turn) {
+  let r = tac.rate; if (tac.rateCmd !== undefined && (u === 0 || u === 3)) r = tac.rateCmd; // rateCmd: 大将時の発動率(候補。未指定なら通常と同じ)
+  for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_RATE && S.bExp[j] >= turn) r += S.bAmt[j];
+  return r < 0 ? 0 : r > 1 ? 1 : r;
+}
+
+function prepare(fixture, teamA, teamB, rules) {
+  const ctx = { fixture, rules: rules || DEFAULT_RULES, units: [], s: newState() };
+  const S = ctx.s; let i = 0;
+  for (const team of [teamA, teamB]) for (const s of team.u) {
+    const g = fixture.generals[s.g];
+    ctx.units.push({ tacs: [fixture.tactics[g.innate], fixture.tactics[s.t[0]], fixture.tactics[s.t[1]]] }); if (ctx.units[ctx.units.length - 1].tacs.some(t => t.kind === K_TURN)) ctx.hasTurn = true;
+    { const u = ctx.units.length - 1, tc = ctx.units[u].tacs; tc.forEach((t, sl) => { if (t.fx && t.fx.some(e => e.tg === 'same')) ctx.track = true; if (t.reacts && t.reacts.length) { (ctx.react || (ctx.react = []))[u] = ctx.react[u] || []; t.reacts.forEach((r, k) => ctx.react[u].push(Object.assign({}, r, { slot: sl, def: { id: t.id + 1000 * (k + 1), fx: r.fx, name: t.name } }))); ctx.hasEvents = true; ctx.track = true; } }); }
+    S.t0[i] = g.troops; S.type[i] = g.type; S.level[i] = g.level || 0;
+    S.base[i * 4] = g.atk; S.base[i * 4 + 1] = g.def; S.base[i * 4 + 2] = g.int; S.base[i * 4 + 3] = g.spd; i++;
+  }
+  return ctx;
+}
+
+function runBattle(ctx, seed, log) {
+  const R = ctx.rules, S = ctx.s, U = ctx.units, rng = mulberry(seed);
+  for (let i = 0; i < 6; i++) { S.troops[i] = S.t0[i]; S.wounded[i] = 0; S.dead[i] = 0; S.dealt[i] = 0; S.taken[i] = 0; S.healed[i] = 0; S.ew[i] = 0; }
+  S.bExp.fill(-1); S.bAttr.fill(-1); S.bKey.fill(0); S.bAmt.fill(0); S.prep.fill(0); S.cd.fill(0); S.bFrom.fill(0); S.bSrc.fill(-1); S.lastTgt.fill(-1); S.hasDodge = false; S.hasDot = false;
+  S.hasNext = false; S.hasKindPct = false; S.depth = 0; S.depthCut = 0; S.evp = null; S.sets = null;
+  if (ctx.track || ctx.hasEvents) { S.bStk.fill(0); S.tl.fill(0); S.didNormal.fill(0); S.hitNormal.fill(0); S.flag.fill(0); S.once.fill(0); }
+  S.events = 0; S.unsup = 0; S.viol = 0; S.winner = 2; S.turns = 0;
+  // 開戦前: 戦法枠(固有→追加1→追加2) × 武将順。付与時スナップショットで参照
+  if (R.order === 'command-first') { // 候補ルール: 指揮(cmd)の戦法を先に、次にそれ以外の開戦前戦法
+    for (const pass of [true, false]) for (let s = 0; s < 3; s++) for (let u = 0; u < 6; u++) { const tac = U[u].tacs[s]; if (tac.kind === K_PASSIVE && !!tac.cmd === pass) fire(S, ctx, u, tac, 0, rng, log); }
+  } else for (let s = 0; s < 3; s++) for (let u = 0; u < 6; u++) {
+    const tac = U[u].tacs[s]; if (tac.kind === K_PASSIVE) fire(S, ctx, u, tac, 0, rng, log);
+  }
+  let t = 1;
+  for (; t <= R.maxTurns && !over(S); t++) {
+    S.turns = t;
+    if (ctx.hasEvents) emit(S, ctx, 'turn-start', -1, -1, 0, 0, rng, log, t);
+    // 行動順: 速度降順、同値はスロット順(仮定)
+    let n = 0;
+    for (let u = 0; u < 6; u++) if (S.troops[u] > 0) {
+      const sp = effAttr(S, u, A_SPD, t); let j = n++;
+      while (j > 0 && effAttr(S, S.ord[j - 1], A_SPD, t) < sp) { S.ord[j] = S.ord[j - 1]; j--; }
+      S.ord[j] = u;
+    }
+    for (let oi = 0; oi < n && !over(S); oi++) {
+      const u = S.ord[oi]; if (S.troops[u] <= 0) continue;
+      const tacs = U[u].tacs;
+      if (hasState(S, u, A_STUN, t)) { S.prep[u * 3] = S.prep[u * 3 + 1] = S.prep[u * 3 + 2] = 0; if (log) log.push([t, u, -1, -1, 'stunned', -1, 0]); continue; }
+      const silenced = hasState(S, u, A_SILENCE, t);
+      if (ctx.track) { S.didNormal[u] = 0; S.hitNormal[u] = 0; S.lastTgt[u] = -1; } // 行動ごとに通常攻撃の記録と「同一対象」を初期化(前ターンの対象を持ち越さない)
+      if (ctx.hasEvents && !over(S)) emit(S, ctx, 'before-action', u, -1, 0, 0, rng, log, t);
+      if (ctx.hasTurn) for (let s = 0; s < 3 && !over(S); s++) { const tac = tacs[s]; if (tac.kind === K_TURN && rng() < tacRate(S, u, tac, t)) fire(S, ctx, u, tac, t, rng, log); } // 毎ターン行動前(候補)
+      for (let s = 0; s < 3 && !over(S); s++) {
+        const tac = tacs[s], k = u * 3 + s;
+        if (tac.kind === K_PASSIVE || tac.kind === K_PURSUIT || tac.kind === K_TURN) continue;
+        if (S.prep[k] > 0) { if (--S.prep[k] === 0) { fire(S, ctx, u, tac, t, rng, log); S.cd[k] = tac.cd; } continue; }
+        if (S.cd[k] > 0) { S.cd[k]--; continue; }
+        if (silenced) continue;
+        if (rng() < tacRate(S, u, tac, t)) {
+          if (tac.kind === K_PREP) { S.prep[k] = tac.prep; if (log) log.push([t, u, tac.id, -1, 'prep', -1, tac.prep]); }
+          else { fire(S, ctx, u, tac, t, rng, log); S.cd[k] = tac.cd; }
+        }
+      }
+      if (over(S)) break;
+      if (!hasState(S, u, A_DISARM, t)) { // 通常攻撃
+        if (pickTargets(S, u, 'e1', rng) === 1) {
+          const tg = S.tt[0]; const dg = S.hasDodge && dodged(S, tg, t, rng); if (ctx.track) { S.lastTgt[u] = tg; S.didNormal[u] = 1; S.hitNormal[u] = dg ? 0 : 1; }
+          const L = dg ? 0 : applyDamage(S, R, u, tg, dmg(S, R, u, tg, 0, 1, rng, t));
+          if (log) log.push([t, u, -1, -1, 'atk', tg, L]);
+          if (ctx.hasEvents && !over(S)) { if (!dg && L > 0) emit(S, ctx, 'damage-taken', tg, u, L, 0, rng, log, t); emit(S, ctx, 'normal-done', u, tg, dg ? 0 : 1, 0, rng, log, t); }
+        }
+      }
+      for (let s = 0; s < 3 && !over(S); s++) { // 追撃
+        const tac = tacs[s], k = u * 3 + s;
+        if (tac.kind !== K_PURSUIT) continue;
+        if (S.cd[k] > 0) { S.cd[k]--; continue; }
+        if (silenced) continue;
+        if (rng() < tacRate(S, u, tac, t)) { fire(S, ctx, u, tac, t, rng, log); S.cd[k] = tac.cd; }
+      }
+      if (ctx.hasEvents && !over(S)) { emit(S, ctx, 'after-action', u, -1, 0, 0, rng, log, t); if (u === 0 || u === 3) emit(S, ctx, 'commander-action-end', u, -1, 0, 0, rng, log, t); }
+    }
+    // ターン終了: 休養型回復・負傷の経時変化
+    for (let u = 0; u < 6; u++) {
+      if (S.troops[u] <= 0) continue;
+      for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_REGEN && S.bExp[j] >= t && S.bFrom[j] <= t) {
+        const h = doHeal(S, u, S.bAmt[j]); if (log && h) log.push([t, u, -1, -1, 'regen', u, h]);
+      }
+      if (R.injury.woundDecay > 0) { const d = Math.floor(S.wounded[u] * R.injury.woundDecay); S.wounded[u] -= d; S.dead[u] += d; }
+    }
+    if (S.hasDot) for (let u = 0; u < 6; u++) { // 継続ダメージ(候補): ターン終了時に付与時の値を与える
+      for (let j = u * NB, e = j + NB; j < e; j++) if (S.bAttr[j] === A_DOT && S.bExp[j] >= t && S.troops[u] > 0) { const L = applyDamage(S, R, S.bSrc[j], u, Math.min(S.bAmt[j], S.troops[u])); if (log && L) log.push([t, S.bSrc[j], -1, -1, 'dot', u, L]); }
+    }
+    if (ctx.hasEvents && !over(S)) emit(S, ctx, 'turn-end', -1, -1, 0, 0, rng, log, t);
+  }
+  const a = S.troops[0] <= 0, b = S.troops[3] <= 0;
+  S.winner = (a && b) ? 2 : a ? 1 : b ? 0 : 2;
+  if (R.injury.end) { // 候補: 終戦時に負傷兵の一部が戦死へ移る(勝敗別の率)。兵力(生存)は変えず、負傷/戦死の内訳だけが変わる
+    for (let u = 0; u < 6; u++) { const mine = u < 3 ? 0 : 1, res = S.winner === 2 ? 'draw' : S.winner === mine ? 'win' : 'loss', f = R.injury.end[res] || 0, d = Math.floor(S.wounded[u] * f); S.wounded[u] -= d; S.dead[u] += d; }
+  }
+  let h = S.winner * 31 + S.turns;
+  for (let i = 0; i < 6; i++) { h = hash32(h, S.troops[i] | 0); h = hash32(h, S.wounded[i] | 0); h = hash32(h, S.dead[i] | 0); }
+  S.cs = hash32(h, S.events);
+  return S.winner;
+}
+
+/* ---------- 試行集計 ---------- */
+function newAcc() { return { n: 0, w: [0, 0, 0], cs: 0, ev: 0, unsup: 0, fracA: 0, val: 0 }; }
+function mergeAcc(a, b) {
+  a.n += b.n; for (let i = 0; i < 3; i++) a.w[i] += b.w[i];
+  a.cs = (a.cs + b.cs) >>> 0; a.ev += b.ev; a.unsup += b.unsup; a.fracA += b.fracA; a.val += b.val; return a;
+}
+function addTrial(acc, S, R) {
+  acc.n++; acc.w[S.winner]++; acc.cs = (acc.cs + S.cs) >>> 0; acc.ev += S.events; acc.unsup += S.unsup;
+  const ta = S.troops[0] + S.troops[1] + S.troops[2], tb = S.troops[3] + S.troops[4] + S.troops[5];
+  acc.fracA += ta / (S.t0[0] + S.t0[1] + S.t0[2]);
+  // 目的関数上の1試行の価値: 勝1/敗0/引分は設定(half=0.5, troops=残存兵力比)。ゲーム内ルールではなく採点方針
+  const ok = R && R.objective && R.objective.kind; // 評価目的(採点方針): 既定(無指定/win)は従来どおり
+  if (ok === 'firepower') { acc.val += 1 - tb / (S.t0[3] + S.t0[4] + S.t0[5]); return; } // 与ダメージ重視: 敵の兵力を減らした割合
+  if (ok === 'durability') { acc.val += ta / (S.t0[0] + S.t0[1] + S.t0[2]); return; }   // 耐久重視: 自軍の残存兵力割合
+  acc.val += S.winner === 0 ? 1 : S.winner === 1 ? 0 : (R && R.objective && R.objective.draw === 'half' ? 0.5 : (ta + tb > 0 ? ta / (ta + tb) : 0.5));
+}
+function mkCtl(o) {
+  return Object.assign({ sliceMs: 30, yield: null, cancelled: () => false, onProgress: null, last: now() }, o || {});
+}
+// ctl.check(): 時間予算を超えたらyieldして中断判定。true=中断
+async function ctlStep(ctl) {
+  if (!ctl) return false;
+  const t = now();
+  if (t - ctl.last < ctl.sliceMs) return false;
+  if (ctl.yield) await ctl.yield();
+  ctl.last = now();
+  return ctl.cancelled();
+}
+function runTrials(ctx, seed, from, to, acc) {
+  for (let i = from; i < to; i++) { runBattle(ctx, hash32(seed, i), null); addTrial(acc, ctx.s, ctx.rules); }
+  return acc;
+}
+async function runTrialsAsync(ctx, seed, from, to, acc, ctl) {
+  for (let i = from; i < to; i++) {
+    runBattle(ctx, hash32(seed, i), null); addTrial(acc, ctx.s, ctx.rules);
+    if ((i & 15) === 15) {
+      if (await ctlStep(ctl)) return { acc, cancelled: true };
+      if (ctl && ctl.onProgress) ctl.onProgress(acc.n);
+    }
+  }
+  return { acc, cancelled: false };
+}
+
+/* ---------- 合成フィクスチャ ---------- */
+const WL = { light: 1, medium: 2, heavy: 3 };
+const TGT_N = { e1: 1, e2: 2, e3: 3, self: 1, a1: 1, aAll: 3 };
+function makeFixture(workload, worldSeed) {
+  const W = WL[workload]; if (!W) throw new Error('workload: ' + workload);
+  const ws = worldSeed || 0; // 0/未指定=基準(bench-v0.1)と同一の世界。>0で別の合成世界(過剰適合の確認用)
+  const rg = mulberry(ws ? hash32(20261129, ws) : 20261129), rt = mulberry(ws ? hash32(hash32(20261130, ws), W) : hash32(20261130, W));
+  const ri = (lo, hi, r) => lo + Math.floor(r() * (hi - lo + 1));
+  const generals = [];
+  for (let i = 0; i < 30; i++) generals.push({ id: i, name: 'G' + (i < 10 ? '0' : '') + i, type: Math.floor(rg() * 4),
+    atk: ri(55, 100, rg), def: ri(55, 100, rg), int: ri(40, 100, rg), spd: ri(30, 90, rg), troops: ri(6000, 10000, rg), cost: 2 + Math.floor(rg() * 3), innate: i });
+  const tactics = [];
+  const pickW = (arr) => { let x = rt(), s = 0; for (const [v, w] of arr) { s += w; if (x < s) return v; } return arr[arr.length - 1][0]; };
+  for (let id = 0; id < 60; id++) {
+    const x = rt(); const kind = x < 0.3 ? K_PASSIVE : x < 0.7 ? K_ACTIVE : x < 0.9 ? K_PREP : K_PURSUIT;
+    const tac = { id, kind, rate: 1, prep: 0, cd: 0, allowed: 15, fx: [], val: 0 };
+    if (kind === K_ACTIVE) tac.rate = 0.3 + 0.2 * rt();
+    if (kind === K_PREP) { tac.rate = 0.5 + 0.3 * rt(); tac.prep = 1; }
+    if (kind === K_PURSUIT) tac.rate = 0.2 + 0.2 * rt();
+    if (kind !== K_PASSIVE) tac.cd = rt() < 0.3 ? 1 : 0;
+    if (id >= 30) { let m = 0; while (((m & 1) + ((m >> 1) & 1) + ((m >> 2) & 1) + ((m >> 3) & 1)) < 2) m = 1 + Math.floor(rt() * 15); tac.allowed = m; }
+    const nfx = 1 + Math.floor(rt() * W);
+    for (let k = 0; k < nfx; k++) {
+      let e;
+      if (kind === K_PASSIVE) {
+        const y = rt();
+        if (y < 0.3) e = { t: 'buff', tg: 'aAll', a: 0, ref: 0, f: 0.1, turns: 99 };
+        else if (y < 0.55) e = { t: 'buff', tg: pickW([['aAll', .5], ['self', .3], ['a1', .2]]), a: ri(0, 3, rt), v: ri(6, 18, rt), turns: 99 };
+        else if (y < 0.75) e = { t: 'buff', tg: 'aAll', a: A_DEALT, v: 0.05 + 0.1 * rt(), turns: 99 };
+        else if (y < 0.9) e = { t: 'buff', tg: 'e3', a: ri(0, 1, rt), v: -ri(5, 14, rt), turns: 99 };
+        else e = { t: 'rate', tg: 'aAll', v: 0.04, turns: 99 };
+      } else {
+        const ty = pickW([['phys', .4], ['strat', .25], ['heal', .1], ['rest', .07], ['buff', .08], ['state', .06], ['rate', .04]]);
+        if (ty === 'phys' || ty === 'strat') {
+          const tg = pickW([['e1', .5], ['e2', .3], ['e3', .2]]);
+          const c = tg === 'e1' ? 1.2 + .8 * rt() : tg === 'e2' ? .9 + .6 * rt() : .6 + .4 * rt();
+          e = { t: ty, tg, c: +c.toFixed(3) };
+        } else if (ty === 'heal') e = { t: 'heal', tg: pickW([['a1', .6], ['aAll', .4]]), c: +(.4 + .5 * rt()).toFixed(3) };
+        else if (ty === 'rest') e = { t: 'rest', tg: pickW([['a1', .5], ['aAll', .5]]), c: +(.2 + .3 * rt()).toFixed(3), turns: 2 + Math.floor(rt() * 2) };
+        else if (ty === 'buff') e = rt() < .5 ? { t: 'buff', tg: 'aAll', a: ri(0, 3, rt), v: ri(8, 20, rt), turns: 2 + Math.floor(rt() * 2) }
+          : { t: 'buff', tg: 'e3', a: ri(0, 1, rt), v: -ri(8, 18, rt), turns: 2 };
+        else if (ty === 'state') e = { t: 'state', tg: pickW([['e1', .6], ['e2', .4]]), s: pickW([['stun', .4], ['disarm', .35], ['silence', .25]]), turns: 1 + Math.floor(rt() * 2) };
+        else e = { t: 'rate', tg: 'aAll', v: 0.08, turns: 2 };
+      }
+      tac.fx.push(e);
+    }
+    let v = 0;
+    for (const e of tac.fx) {
+      const w = (e.t === 'phys' || e.t === 'strat') ? e.c * TGT_N[e.tg] : e.t === 'heal' ? 0.5 * e.c * TGT_N[e.tg] : e.t === 'rest' ? 0.4 * e.c * e.turns * TGT_N[e.tg]
+        : e.t === 'state' ? 0.8 * TGT_N[e.tg] : e.t === 'rate' ? 0.3 : 0.4;
+      v += w;
+    }
+    tac.val = v * (kind === K_PASSIVE ? 1 : tac.rate * (kind === K_PREP ? 0.9 : 1));
+    tactics.push(tac);
+  }
+  const fx = { version: FIXTURE_VERSION, workload, worldSeed: ws, generals, tactics, enemies: [], costLimit: 9 };
+  fx.enemies = genCandidates(fx, 3, ws ? hash32(999, ws) : 999, { costLimit: 9 });
+  return fx;
+}
+
+/* ---------- 合法性・候補生成 ---------- */
+function isLegal(fx, team, cons) {
+  cons = cons || {};
+  if (!team || team.u.length !== 3) return '3名でない';
+  const gs = new Set(), ts = new Set(); let cost = 0;
+  for (const s of team.u) {
+    if (gs.has(s.g)) return '武将重複'; gs.add(s.g);
+    const g = fx.generals[s.g]; if (!g) return '未所持/不明な武将';
+    if (cons.banned && cons.banned.includes(s.g)) return '禁止枠';
+    cost += g.cost;
+    if (ts.has(g.innate)) return '戦法重複'; ts.add(g.innate);
+    if (s.t[0] === s.t[1]) return '追加戦法重複';
+    for (const tid of s.t) {
+      const t = fx.tactics[tid];
+      if (!t || (t.innateOnly === undefined ? tid < 30 : t.innateOnly)) return '追加戦法として不正';
+      if (ts.has(tid)) return '戦法重複(部隊内)'; ts.add(tid);
+      if (!(t.allowed & (1 << g.type))) return '兵種適性外';
+      if (cons.ownedTactics && !cons.ownedTactics.includes(tid)) return '所持外戦法';
+    }
+  }
+  if (cost > (cons.costLimit != null ? cons.costLimit : fx.costLimit)) return 'コスト超過';
+  if (cons.locked) for (const l of cons.locked) if (!gs.has(l)) return '固定枠未使用';
+  if (cons.commander != null && team.u[0].g !== cons.commander) return '大将固定違反';
+  if (cons.troopTypes && !team.u.every(s => cons.troopTypes.includes(fx.generals[s.g].type))) return '兵種指定外';
+  if (cons.requiredTactics || cons.bannedTactics) { const all = new Set(); for (const s of team.u) { all.add(fx.generals[s.g].innate); all.add(s.t[0]); all.add(s.t[1]); }
+    if (cons.bannedTactics) for (const b of cons.bannedTactics) if (all.has(b)) return '使用禁止戦法';
+    if (cons.requiredTactics) for (const r of cons.requiredTactics) if (!all.has(r)) return '必須戦法未使用'; }
+  if (cons.extra) { const e = cons.extra(team, fx); if (e) return e; }
+  return null;
+}
+function teamKey(team) { return team.u.map(s => s.g + ':' + s.t[0] + ',' + s.t[1]).join('|'); }
+function canon(u) { // 副将順と追加戦法順を正規化(合成データの仮定。実ゲームでは順序が意味を持つ可能性: 未解決)
+  const t = u.map(s => ({ g: s.g, t: s.t.slice().sort((a, b) => a - b) }));
+  const dep = t.slice(1).sort((a, b) => a.g - b.g); return { u: [t[0], dep[0], dep[1]] };
+}
+function extraTacticIds(fx) { return fx.tactics.filter(t => t.innateOnly === undefined ? t.id >= 30 : !t.innateOnly).map(t => t.id); }
+// 編成を作れるだけの所持があるかの事前確認。足りなければ理由を返し、候補生成・探索はこれで即座に打ち切る(所持不足での無限ループ防止)
+function feasibility(fx, cons, pools) {
+  cons = cons || {}; const banned = new Set(cons.banned || []), locked = cons.locked || [];
+  const gp = ((pools && pools.gen) || fx.generals.map(g => g.id)).filter(g => fx.generals[g] && !banned.has(g));
+  let tp = ((pools && pools.tac) || extraTacticIds(fx)).filter(t => fx.tactics[t]); if (cons.ownedTactics) tp = tp.filter(t => cons.ownedTactics.includes(t));
+  const info = { generals: new Set([...gp, ...locked]).size, tactics: tp.length, needGenerals: 3, needTactics: 6 };
+  const no = (reason) => Object.assign({ ok: false, reason }, info);
+  if (locked.length > 3) return no(`固定枠が4名以上です(最大3名)`);
+  if (new Set(locked).size !== locked.length) return no('固定枠に同じ武将が重複しています');
+  if (locked.some(l => !fx.generals[l] || banned.has(l))) return no('固定枠に未所持または禁止枠の武将が含まれています');
+  if (info.generals < 3) return no(`武将が足りません(必要3名、利用可能${info.generals}名)`);
+  if (tp.length < 6) return no(`追加戦法が足りません(必要6種、利用可能${tp.length}種)`);
+  const lim = cons.costLimit != null ? cons.costLimit : fx.costLimit, costs = gp.filter(g => !locked.includes(g)).map(g => fx.generals[g].cost).sort((a, b) => a - b);
+  const min = locked.reduce((a, l) => a + fx.generals[l].cost, 0) + costs.slice(0, 3 - locked.length).reduce((a, b) => a + b, 0);
+  if (min > lim) return no(`コスト上限${lim}内に3名を選べません(最小${min})`);
+  return Object.assign({ ok: true, reason: '' }, info);
+}
+function genCandidates(fx, n, seed, cons, pools) {
+  if (!feasibility(fx, cons, pools).ok) return []; // 所持不足なら生成しない(下の while が終わらなくなるのを防ぐ)
+  const rng = mulberry(hash32(seed, 77));
+  const gp = (pools && pools.gen) || fx.generals.map(g => g.id), tp = (pools && pools.tac) || extraTacticIds(fx);
+  const out = [], seen = new Set(); let tries = 0, max = Math.max(n * 40, 3000);
+  while (out.length < n && tries++ < max) {
+    const g3 = ((cons && cons.locked) || []).slice(0, 3); if (cons && cons.commander != null) { const ix = g3.indexOf(cons.commander); if (ix > 0) g3.splice(ix, 1); if (ix !== 0) g3.unshift(cons.commander); } for (let k = 0; g3.length < 3 && k < 200; k++) { const g = gp[(rng() * gp.length) | 0]; if (!g3.includes(g)) g3.push(g); } if (g3.length < 3) continue;
+    const t6 = (cons && cons.requiredTactics ? cons.requiredTactics.filter(x => tp.includes(x)) : []).slice(0, 6); for (let k = 0; t6.length < 6 && k < 400; k++) { const t = tp[(rng() * tp.length) | 0]; if (!t6.includes(t)) t6.push(t); } if (t6.length < 6) continue; if (cons && cons.requiredTactics) for (let k = 5; k > 0; k--) { const j = (rng() * (k + 1)) | 0; const x = t6[k]; t6[k] = t6[j]; t6[j] = x; }
+    const team = canon([0, 1, 2].map(i => ({ g: g3[i], t: [t6[2 * i], t6[2 * i + 1]] })));
+    if (isLegal(fx, team, cons)) continue;
+    const k = teamKey(team); if (seen.has(k)) continue; seen.add(k); out.push(team);
+  }
+  return out;
+}
+function enumerateCandidates(fx, genIds, tacIds, cons) {
+  const out = [];
+  const pairs = (arr) => { const r = []; for (let i = 0; i < arr.length; i++) for (let j = i + 1; j < arr.length; j++) r.push([arr[i], arr[j]]); return r; };
+  for (const cap of genIds) {
+    const rest = genIds.filter(g => g !== cap);
+    for (const [d1, d2] of pairs(rest)) {
+      const gl = [cap, d1, d2];
+      for (const p0 of pairs(tacIds)) {
+        const r1 = tacIds.filter(x => !p0.includes(x));
+        for (const p1 of pairs(r1)) {
+          const r2 = r1.filter(x => !p1.includes(x));
+          for (const p2 of pairs(r2)) {
+            const team = canon([{ g: gl[0], t: p0 }, { g: gl[1], t: p1 }, { g: gl[2], t: p2 }]);
+            if (!isLegal(fx, team, cons)) out.push(team);
+          }
+        }
+      }
+    }
+  }
+  const seen = new Set(); return out.filter(t => { const k = teamKey(t); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+function lightScore(fx, team) {
+  let s = 0;
+  for (const u of team.u) {
+    const g = fx.generals[u.g];
+    s += 0.01 * (g.atk + g.def + g.int + g.spd * 0.5) + 0.0002 * g.troops;
+    s += fx.tactics[g.innate].val + fx.tactics[u.t[0]].val + fx.tactics[u.t[1]].val;
+  }
+  const kinds = new Set(); // 役割の多様性
+  for (const u of team.u) for (const tid of [fx.generals[u.g].innate, u.t[0], u.t[1]]) for (const e of fx.tactics[tid].fx) kinds.add(e.t);
+  return s + 0.4 * kinds.size;
+}
+
+/* ---------- 評価・探索パイプライン ---------- */
+function ci95(scorePct, n) { const p = scorePct / 100; return 1.96 * Math.sqrt(Math.max(p * (1 - p), 1e-9) / n) * 100; }
+async function evalBlock(fx, rules, cands, enemies, trials, seedBase, ctl, out) {
+  out = out || [];
+  for (let ci = 0; ci < cands.length; ci++) {
+    const per = [], tot = newAcc();
+    for (let ei = 0; ei < enemies.length; ei++) {
+      const ctx = prepare(fx, cands[ci], enemies[ei], rules), acc = newAcc(), sb = hash32(seedBase, ei);
+      const r = await runTrialsAsync(ctx, sb, 0, trials, acc, null);
+      per.push(100 * acc.val / acc.n); mergeAcc(tot, acc);
+      if (await ctlStep(ctl)) return out;
+    }
+    const stab = rules && rules.objective && rules.objective.kind === 'stability'; // 安定性重視: 平均と最悪相手の平均(採点方針)
+    out[ci] = { n: tot.n, w: tot.w.slice(), score: stab ? 0.5 * (100 * tot.val / tot.n) + 0.5 * Math.min(...per) : 100 * tot.val / tot.n, per, worst: Math.min(...per), fracA: tot.fracA / tot.n, ev: tot.ev };
+    if (ctl && ctl.onProgress) ctl.onProgress(ci + 1);
+  }
+  return out;
+}
+// 逐次淘汰パイプライン。evalFn(cands,enemies,trials,seedBase)->Promise<result[]>
+async function searchPipeline(o) {
+  const st = [], T = () => now();
+  const P = Object.assign({ nGen: 1500, keep: 100, explore: 0.2, s1Trials: 16, s2Top: 10, s2Trials: 128, seed: 42, cons: {}, pools: null }, o.params);
+  const fx = o.fixture, enemies = o.enemies || fx.enemies;
+  let t = T();
+  const all = genCandidates(fx, P.nGen, P.seed, P.cons, P.pools);
+  st.push({ name: '候補生成', ms: T() - t, n: all.length }); t = T();
+  if (!all.length) return { top: [], stages: st, counts: { generated: 0, stage1: 0, stage2: 0, battles: 0 }, evaluated: [], stage1: [], error: 'infeasible', reason: feasibility(fx, P.cons, P.pools).reason || '合法な編成を作れませんでした' };
+  const sc = all.map((c, i) => ({ c, i, s: lightScore(fx, c) })).sort((a, b) => b.s - a.s || a.i - b.i);
+  const nEx = Math.round(P.keep * P.explore), nTop = P.keep - nEx;
+  const chosen = sc.slice(0, nTop), rest = sc.slice(nTop), rr = mulberry(hash32(P.seed, 5));
+  for (let i = 0; i < nEx && rest.length; i++) chosen.push(rest.splice((rr() * rest.length) | 0, 1)[0]);
+  st.push({ name: '簡易採点・枠選抜', ms: T() - t, n: chosen.length }); t = T();
+  if (o.onStage) o.onStage('stage1');
+  const c1 = chosen.map(x => x.c);
+  const r1 = await o.evalFn(c1, enemies, P.s1Trials, hash32(P.seed, 1));
+  const done1 = r1.every(x => x) ;
+  st.push({ name: '段階1(少数試行)', ms: T() - t, n: c1.length, battles: c1.length * enemies.length * P.s1Trials }); t = T();
+  const ord = c1.map((c, i) => ({ c, r: r1[i], i })).filter(x => x.r).sort((a, b) => b.r.score - a.r.score || b.r.worst - a.r.worst || a.i - b.i);
+  const top = ord.slice(0, P.s2Top);
+  if (o.onStage) o.onStage('stage2');
+  let r2 = [];
+  if (done1 && !(o.cancelled && o.cancelled())) r2 = await o.evalFn(top.map(x => x.c), enemies, P.s2Trials, hash32(P.seed, 2));
+  st.push({ name: '段階2(精査)', ms: T() - t, n: top.length, battles: top.length * enemies.length * P.s2Trials });
+  const final = top.map((x, i) => r2[i] ? { team: x.c, score: r2[i].score, worst: r2[i].worst, per: r2[i].per, n: r2[i].n, ci: ci95(r2[i].score, r2[i].n), s1: x.r.score, fracA: r2[i].fracA } : { team: x.c, score: x.r.score, worst: x.r.worst, per: x.r.per, n: x.r.n, ci: ci95(x.r.score, x.r.n), s1: x.r.score, provisional: true });
+  final.sort((a, b) => b.score - a.score);
+  const battles = st.reduce((s, x) => s + (x.battles || 0), 0);
+  return { top: final, stages: st, counts: { generated: all.length, stage1: c1.length, stage2: top.length, battles }, evaluated: c1, stage1: ord };
+}
+// 同期評価(Node/テスト用)
+function syncEvalFn(fx, rules) { return (c, e, n, sb) => evalBlock(fx, rules, c, e, n, sb, null, []); }
+
+/* ---------- 戦報比較用: 乱数・丸めなしの期待ダメージ ---------- */
+// p: {atk,def,int,troops,srcType,dstType,kind(0通常/1兵刃戦法/2計略),coef,dealtPct,takenPct}  rules: 式のモデル選択に使う
+function predictDamage(p, rules) {
+  const R = mergeDeep(rules || DEFAULT_RULES, { rand: { mode: 'none' }, round: { at: 'none' } }), S = newState();
+  S.base[0] = p.atk || 0; S.base[1] = 0; S.level[0] = p.level || 0; S.base[2] = p.int || 0; S.type[0] = p.srcType || 0;
+  S.base[4 + 1] = p.def || 0; S.base[4 + 2] = p.dstInt || 0; S.type[1] = p.dstType != null ? p.dstType : (p.srcType || 0);
+  S.troops[0] = p.troops; S.troops[1] = 1;
+  S.bAttr.fill(-1); S.bExp.fill(-1);
+  if (p.dealtPct) { S.bAttr[0] = A_DEALT; S.bAmt[0] = p.dealtPct; S.bExp[0] = 99; }
+  if (p.takenPct) { S.bAttr[NB] = A_TAKEN; S.bAmt[NB] = p.takenPct; S.bExp[NB] = 99; }
+  return dmg(S, R, 0, 1, p.kind || 0, p.coef == null ? 1 : p.coef, () => 0.5, 1);
+}
+function predictFloor(troops, kind, rules) { // 最低保証(床)の期待値。kind 0=通常攻撃 1=兵刃戦法(倍率前)
+  const m = (rules || DEFAULT_RULES).modelB; let fl = (kind ? m.floorT : m.floorN) * troops / m.floorRef; if (!kind && m.floorMin && fl < m.floorMin) fl = m.floorMin; return fl;
+}
+function predictHeal(p, rules) { const R = rules || DEFAULT_RULES; return p.c * (R.heal.kInt * p.int + healTroops(R, p.troops)); } // 乱数・丸め・上限なしの回復量
+// 計算式・パラメータの検証状況の集計。verifiedが0件なら「未検証の式を含む」を明示する
+function formulaStatus(ledger) {
+  ledger = ledger || LEDGER; const by = { verified: 0, 'measured-unverified': 0, assumption: 0, unverified: 0 };
+  for (const e of ledger) by[e.verified ? 'verified' : e.status] = (by[e.verified ? 'verified' : e.status] || 0) + 1;
+  return { counts: by, total: ledger.length, allVerified: by.verified === ledger.length,
+    banner: by.verified === ledger.length ? '全パラメータ検証済み' : `未検証の式を含む（検証済み${by.verified}/${ledger.length}、第三者実測のみ${by['measured-unverified']}、仮定${by.assumption}、未確認${by.unverified}）。結果は実ゲームの予測として扱わないこと` };
+}
+/* ---------- 計算モデルの版管理(第2工程) ----------
+ * v1-baseline: bench-v0.1/第1工程と同一(既定。過去の検証結果との互換のため変更しない)
+ * v2-candidate: 公開実測(第1便)に基づく改善候補。すべて未検証で、既定にはしない。v1との比較で採否を判断する */
+const SRC2 = { floor: 'public-evidence-1: floor-20260705(sanguo-zhi.com/entry/damage-01)', heal: 'public-evidence-1: heal-20260707(sanguo-zhi.com/entry/damage-02)', compat: 'public-evidence-1: compat-20260711', cmd: '指揮/受動の別(public-evidence-1の戦法種別)' };
+function L2(id, value, tier, source, note) { return Object.assign(L(id, value, tier, source, 'v2-candidate', note), { modelSet: 'v2-candidate' }); }
+const LEDGER_V2 = [
+  L2('v2.modelB.floorMin', 11, T3, SRC2.floor, '通常攻撃の床の下限。「兵600以下で約11(範囲7〜14)」の報告のみ。現行の単純比例と食い違う可能性'),
+  L2('v2.level.points', '[[25,0.9],[50,1.44]]', AS, SRC2.floor, '属性項のレベル補正。「20台≈0.9」「Lv50≈1.44」の2点のみ。20台=Lv25と仮置き、範囲外は端の値(外挿しない)。補正がかかる項は仮説'),
+  L2('v2.heal.curve', '折れ線5点+原点', T3, SRC2.heal, '回復の兵力項。例(知略229・率66%)の5点から逆算。構造(率×(1.02×知略+兵力項))を仮定。最終点(5000)より先は外挿せず固定'),
+  L2('v2.injury.end', '{loss:0.29, draw:0.42, win:0}', UN, SRC2.heal, '終戦時の負傷→戦死率。値の意味(誰にかかる率か)は未確認で仮置き。勝利側は未確認のため0'),
+  L2('v2.order', 'command-first', AS, SRC2.cmd, '開戦前の処理順を「指揮→それ以外」とする候補。根拠は種別の存在のみで、順序の証拠は無い'),
+  L2('v2.compat', '1.125/0.875(基準と同じ)', T3, SRC2.compat, '公開22点は基準値と±2%以内で整合。分母(著者予測/実測中立)で比が揺れるため変更しない'),
+];
+const MODEL_SETS = {
+  'v1-baseline': { label: '基準(bench-v0.1 / 第1工程と同一)', overrides: {}, status: 'baseline' },
+  'v2-candidate': { label: '改善候補(第2工程・未検証)', status: 'unverified-candidate',
+    overrides: { modelB: { floorMin: 11 }, level: { mode: 'linear', points: [[25, 0.9], [50, 1.44]] },
+      heal: { curve: [[0, 0], [261, 28.54], [1000, 102.78], [2000, 204.3], [3500, 284.6], [5000, 336.12]] }, injury: { end: { loss: 0.29, draw: 0.42, win: 0 } }, order: 'command-first' } },
+};
+function rulesFor(modelId, extra) { const m = MODEL_SETS[modelId]; if (!m) throw new Error('unknown model set: ' + modelId); return mergeDeep(mergeDeep(DEFAULT_RULES, m.overrides), extra); }
+/* ---------- 公開 ---------- */
+const E = { ENGINE_VERSION, FIXTURE_VERSION, LEDGER, DEFAULT_RULES, makeRules, hash32, mulberry, now, makeFixture, prepare, runBattle, runTrials, runTrialsAsync,
+  LEDGER_V2, MODEL_SETS, rulesFor, predictFloor, predictHeal, newAcc, mergeAcc, mkCtl, feasibility, canon, predictDamage, formulaStatus, extraTacticIds, genCandidates, enumerateCandidates, isLegal, lightScore, evalBlock, searchPipeline, syncEvalFn, teamKey, ci95,
+  _i: { dmg, effAttr, applyBuff, hasState, pct, A_ATK, A_DEF, A_INT, A_SPD, A_DEALT, A_TAKEN, A_REGEN, A_STUN, A_DODGE, A_DOT, A_NEXT, A_DEALT_P, A_DEALT_S, A_TAKEN_P, A_TAKEN_S, K_PASSIVE, K_ACTIVE, K_PREP, K_PURSUIT, K_TURN } };
+G.ShinsenEngine = E;
+if (typeof module !== 'undefined' && module.exports) module.exports = E;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script><script>/* 第3工程: 戦法のレベル表・版・矛盾・ビルド(凸数/特性/大将技)のデータモデル。
+ * 方針: 公開値のあるレベルだけを持つ。中間レベルは補間しない(未掲載=unknown)。矛盾する値は conflict として検証対象にし、解消されるまで使わない。
+ *       発動率(外側/内部)・ダメージ率・回復率・属性補正・付与量は別々のパラメータとして管理する。
+ *       これらの値・規則は未検証であり、既定モデル(v1)には一切昇格させない。 */
+(function (G) {
+'use strict';
+const E = G.ShinsenEngine || require('./engine.js');
+const LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const PARAM_KINDS = { activation: '外側発動率', innerChance: '内部確率', damageRate: 'ダメージ率', healRate: '回復率', attrMod: '属性補正', grant: '付与量' };
+const TIERS = ['official', 'verified', 'measured', 'assumption', 'unverified'];
+
+/* ---------- レベル表のセル ----------
+ * cell = { byLevel:{"1":127,"10":254}, tier, source, sourceUpdated, conflict?:{candidates, resolution, level?}, unlabeled?:number }
+ * unlabeled: 値は掲載されているが対応するレベルが明示されていない(レベル非依存と確認できていない) */
+function cell(byLevel, meta) { return Object.assign({ byLevel: byLevel || {}, tier: 'unverified' }, meta || {}); }
+function knownLevels(c) { return LEVELS.filter(l => typeof c.byLevel[l] === 'number'); }
+// レベルの値を返す。補間しない。status: known | unknown | conflict | unlabeled(レベル非依存の掲載値のみ。使うなら仮定として明示が必要)
+function getLevel(c, lv) {
+  if (!Number.isInteger(lv) || lv < 1 || lv > 10) throw new Error('レベルは1〜10の整数: ' + lv);
+  if (!c) return { status: 'unknown', value: null, reason: 'パラメータが登録されていません' };
+  if (c.conflict && c.conflict.unresolved !== false && (c.conflict.level == null || c.conflict.level === lv)) return { status: 'conflict', value: null, reason: '出典間の矛盾が未解決(候補: ' + c.conflict.candidates.map(x => x.value).join('/') + ')', conflict: c.conflict };
+  const v = c.byLevel[lv];
+  if (typeof v === 'number') return { status: 'known', value: v, tier: c.tier, source: c.source, unit: c.unit };
+  if (typeof c.unlabeled === 'number') return { status: 'unlabeled', value: c.unlabeled, reason: 'レベルとの対応が未確認の掲載値', tier: c.tier, source: c.source, unit: c.unit };
+  if (c.missingInEarlier) return { status: 'unknown', value: null, reason: '旧版の出典にこの値が無い(未収録は実行不可。現行の値を流用しません)' };
+  return { status: 'unknown', value: null, reason: `Lv${lv}の値は未掲載(補間しません。掲載レベル: ${knownLevels(c).join('/') || 'なし'})` };
+}
+function validateCell(c, w) {
+  const errs = [];
+  if (!c || typeof c !== 'object') return [`${w}: セルがありません`];
+  if (!TIERS.includes(c.tier)) errs.push(`${w}: tier が不正`);
+  for (const k of Object.keys(c.byLevel || {})) { if (!LEVELS.includes(+k)) errs.push(`${w}: レベル ${k} は1〜10`); else if (c.byLevel[k] != null && !isFinite(c.byLevel[k])) errs.push(`${w}: Lv${k} の値が数値でない`); }
+  if (c.conflict && !(Array.isArray(c.conflict.candidates) && c.conflict.candidates.length >= 2)) errs.push(`${w}: conflict には候補が2つ以上必要`);
+  return errs;
+}
+
+/* ---------- 戦法(版つき) ----------
+ * tactic = { id, name, origin:'active'|'innate', kind:'active'|'command'|'passive'|'assault', outer:cell(外側発動率), prepTurns,
+ *            versions:{ current:{label, appliedDate, effects:[...]}, earlier?:{...} }, ... }
+ * effect = { id, kind(型付きイベント), timing, target:{side,count|range}, params:{ 'damageRate:rate':cell, 'commander.damageRate:rate':cell, ... }, desc:{...}, unresolved:[...] }
+ * パラメータ名は `${PARAM_KIND}:${variant}`。大将技(commander.)は通常のパラメータと独立。 */
+const paramKindOf = (name) => name.replace(/^commander\./, '').split(':')[0];
+function resolveParam(effect, name, lv) { return getLevel(effect.params && effect.params[name], lv); }
+// 戦法をレベル・版を指定して解決。版は明示が必要(暗黙に混ぜない)。未解決・矛盾は一覧で返す
+function resolveTactic(t, sel) {
+  const lv = sel.level, ver = sel.version || 'current';
+  if (!t.versions[ver]) throw new Error(`${t.name}: 版 "${ver}" はありません(あるのは ${Object.keys(t.versions).join('/')})`);
+  const v = t.versions[ver], out = { id: t.id, name: t.name, level: lv, version: ver, versionLabel: v.label, appliedDate: v.appliedDate, effects: [], issues: [] };
+  const outer = t.outer ? getLevel(t.outer, lv) : { status: 'unknown', value: null, reason: '外側発動率が未登録' };
+  out.outer = outer;
+  for (const e of v.effects) {
+    const params = {}; let bad = false;
+    for (const name of Object.keys(e.params || {})) { const r = resolveParam(e, name, lv); params[name] = r; if (r.status === 'unknown' || r.status === 'conflict') { out.issues.push({ effect: e.id, kind: e.kind, param: name, status: r.status, reason: r.reason }); bad = true; } else if (r.status === 'unlabeled') out.issues.push({ effect: e.id, kind: e.kind, param: name, status: 'unlabeled', reason: r.reason, soft: true }); }
+    out.effects.push({ id: e.id, kind: e.kind, timing: e.timing, target: e.target, params, desc: e.desc, unresolved: e.unresolved || [], requires: e.requires || [], blocked: bad });
+  }
+  return out;
+}
+// 調整前後の差(同じレベルで、版ごとの値を並べる)。値が無い項目は null のまま
+function diffVersions(t, lv) {
+  if (!t.versions.earlier) return null;
+  const a = t.versions.earlier, b = t.versions.current, rows = [];
+  for (const e of b.effects) { const e0 = a.effects.find(x => x.id === e.id); if (!e0) continue; for (const name of new Set([...Object.keys(e.params || {}), ...Object.keys(e0.params || {})])) { const v0 = getLevel(e0.params[name], lv), v1 = getLevel(e.params[name], lv); if (v0.value !== v1.value) rows.push({ effect: e.id, kind: e.kind, param: name, level: lv, earlier: v0.value, current: v1.value, earlierStatus: v0.status, currentStatus: v1.status }); } }
+  return { tactic: t.name, level: lv, earlier: { label: a.label, appliedDate: a.appliedDate }, current: { label: b.label, appliedDate: b.appliedDate }, rows, note: '調整日・対象ビルドは未確認。どちらが実機の版かは未確定' };
+}
+
+/* ---------- 出典間の矛盾(検証対象) ---------- */
+function detectConflicts(catalog) {
+  const out = [];
+  for (const t of catalog.tactics) for (const ver of Object.keys(t.versions)) for (const e of t.versions[ver].effects) for (const name of Object.keys(e.params || {})) {
+    const c = e.params[name]; if (!c.conflict) continue;
+    const vals = new Set(c.conflict.candidates.map(x => x.value));
+    out.push({ id: `${t.id}/${ver}/${e.id}/${name}`, tactic: t.name, version: ver, effect: e.id, param: name, level: c.conflict.level == null ? null : c.conflict.level, candidates: c.conflict.candidates, distinctValues: vals.size, status: c.conflict.unresolved === false ? 'resolved' : 'open', blocking: c.conflict.unresolved !== false, resolution: c.conflict.resolution || 'pending', note: '解消されるまで当該レベルの値は使用しない(null)。実測・レベル画面での照合が必要' });
+  }
+  for (const o of catalog.observationConflicts || []) out.push(o);
+  return out;
+}
+
+/* ---------- ビルド(武将・レベル・凸数・特性・兵種・戦法レベル)。それぞれ独立に管理 ---------- */
+// build = { general, level, rankUp(凸数), traits:[...]|null, troopType, troopLevel, troops, allocation:{atk,def,int,spd}, tacticLevels:{innate, extra1, extra2}, isCommander }
+function validateBuild(b, opts) {
+  opts = Object.assign({ levelCap: 50, allocationCap: 100, pointsPerTenLevels: 10, pointsPerRankUp: 10, troopLevelCap: 10 }, opts);
+  const errs = [], warns = [];
+  if (!b.general) errs.push('general がありません');
+  if (!Number.isInteger(b.level) || b.level < 1 || b.level > opts.levelCap) errs.push(`武将レベルは1〜${opts.levelCap}の整数(上限は未確認の仮置き)`);
+  if (b.rankUp != null && !(Number.isInteger(b.rankUp) && b.rankUp >= 0)) errs.push('凸数(rankUp)は0以上の整数');
+  if (b.rankUp == null) warns.push('凸数が未指定(効果は未確認のため、指定しても能力値には反映しません)');
+  if (b.traits != null && !Array.isArray(b.traits)) errs.push('武将特性(traits)は配列またはnull(未収集)');
+  if (b.troopLevel != null && !(Number.isInteger(b.troopLevel) && b.troopLevel >= 0 && b.troopLevel <= opts.troopLevelCap)) errs.push(`兵種レベルは0〜${opts.troopLevelCap}`);
+  for (const k of ['innate', 'extra1', 'extra2']) { const lv = (b.tacticLevels || {})[k]; if (lv != null && !(Number.isInteger(lv) && lv >= 1 && lv <= 10)) errs.push(`戦法レベル(${k})は1〜10の整数`); }
+  if (b.allocation) {
+    const pts = Object.values(b.allocation).reduce((a, x) => a + (x || 0), 0), avail = Math.floor(b.level / 10) * opts.pointsPerTenLevels + (b.rankUp || 0) * opts.pointsPerRankUp;
+    if (pts > Math.min(avail, opts.allocationCap) && b.rankUp != null) warns.push(`振り分け${pts}点が、候補規則(Lv10ごと10点+凸ごと10点、上限${opts.allocationCap})の${Math.min(avail, opts.allocationCap)}点を超えています(規則は未検証)`);
+  }
+  return { ok: !errs.length, errors: errs, warnings: warns };
+}
+// 実効能力値(候補)。Lv素値 + 振り分け、兵種レベルによる乗算(候補:1レベル2%・武勇/知略/統率/速度のみ)。凸数・特性は独立管理で、ここでは数値に反映しない
+function effectiveStats(master, b, opts) {
+  opts = Object.assign({ applyTroopLevel: false, troopLevelPct: 2 }, opts);
+  const stats = {}, JP = { atk: '武勇', def: '統率', int: '知略', spd: '速度' }, assumptions = [];
+  for (const k in JP) stats[k] = master.lv1[JP[k]] + master.growthPerLevel[JP[k]] * (b.level - 1) + ((b.allocation || {})[k] || 0);
+  if (opts.applyTroopLevel && b.troopLevel) { for (const k in stats) stats[k] *= 1 + opts.troopLevelPct * b.troopLevel / 100; assumptions.push(`兵種レベル${b.troopLevel}を1レベル${opts.troopLevelPct}%の乗算として適用(未検証の候補規則)`); }
+  if (b.rankUp) assumptions.push('凸数は能力値に反映していません(効果が未確認)');
+  if (b.traits && b.traits.length) assumptions.push('武将特性は能力値に反映していません(効果が未確認)');
+  for (const k in stats) stats[k] = +stats[k].toFixed(2);
+  return { stats, assumptions };
+}
+const API = { LEVELS, PARAM_KINDS, TIERS, cell, knownLevels, getLevel, validateCell, paramKindOf, resolveParam, resolveTactic, diffVersions, detectConflicts, validateBuild, effectiveStats };
+G.ShinsenLevels = API;
+if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script><script>/* 第1工程: 実ゲーム戦報とシミュレーション結果の比較。
+ * ・イベント比較: 1回の攻撃ごとの観測ダメージと、式A/B/計略S1の期待値(乱数・丸めなし)を比較(v0.1 §6.2)
+ * ・戦闘比較: 戦報の編成でモンテカルロし、観測の最終兵力・勝敗が分布のどこに入るかを見る
+ * ・合成の戦報(synthetic:true)は自己整合テスト専用で、式を「検証済み」に昇格させる根拠にならない。昇格は提案を出すだけで、確定は監督の承認 */
+(function (G) {
+'use strict';
+const E = G.ShinsenEngine || require('./engine.js');
+const SCHEMA = 'report-0.1', GATE = { wAbsErr: 0.10, minN: 30, minReports: 5, minGroups: 3, validationRatio: 0.3 };
+const KINDS = { normal: 0, phys: 1, strat: 2 };
+const isNum = (x) => typeof x === 'number' && isFinite(x);
+
+function validateReport(r) {
+  const errors = [], warns = [], err = (m) => errors.push(m);
+  if (!r || r.schemaVersion !== SCHEMA) err(`schemaVersion は "${SCHEMA}"`);
+  if (!r) return { ok: false, errors, warns };
+  if (typeof r.synthetic !== 'boolean') err('synthetic(true/false)が必要');
+  const s = r.source || {};
+  for (const k of ['region', 'season', 'gameVersion', 'collectedAt']) if (!s[k]) err(`source.${k} が未記入`);
+  if (!r.synthetic && s.consent !== true) err('source.consent=true(共有への同意)が必要。同意の無い戦報は取り込めません');
+  if (!r.synthetic && s.anonymized !== true) err('source.anonymized=true(名前・一門名・サーバーID等を削除)が必要');
+  if (r.groupKey != null && r.groupKey !== groupId(r)) err('groupKey は編成(sides)から計算される値と一致する必要があります。自己申告の任意の値は使えません(省略可。戦報の編成群は sides から確認します)');
+  if (Array.isArray(r.sides) && !derivedGroup(r)) warns.push('sides の武将情報が不完全(各側3名・名前・兵種・初期兵力・戦法)のため、編成群は確認できません(編成群の数に数えません)');
+  const ev = r.events || [];
+  if (!Array.isArray(ev)) err('events は配列');
+  else ev.forEach((e, i) => {
+    const w = `events[${i}]`;
+    if (!(e.kind in KINDS)) err(`${w}: kind は normal/phys/strat`);
+    for (const k of ['atk', 'def', 'troops', 'value']) if (!isNum(e[k]) || e[k] < 0) err(`${w}: ${k} は0以上の数値`);
+    if (e.kind === 'strat') for (const k of ['int', 'dstInt']) if (!isNum(e[k])) err(`${w}: 計略は ${k} が必要`);
+    if (![0, 1, 2, 3].includes(e.atkType) || ![0, 1, 2, 3].includes(e.dstType)) err(`${w}: atkType/dstType は兵種番号0〜3`);
+    if (typeof e.clean !== 'boolean') err(`${w}: clean(バフ・デバフ・状態・不明要素なし)を true/false で明示`);
+    if ((e.kind === 'phys' || e.kind === 'strat') && !(isNum(e.coef) && e.coef > 0)) err(`${w}: 戦法ダメージ(${e.kind})には coef(ダメージ率の倍率)が必要です(欠落を1とみなしません)`);
+    if (!r.synthetic && e.statsEffective !== true) err(`${w}: statsEffective=true(能力値は戦闘時の実効値)の明示が必要です`);
+    if (e.tactic != null) { // 戦法の記録(任意): レベル1〜10・画面表示の発動率・効果数値。第3工程で追加(省略可、既存の戦報はそのまま有効)
+      const t = e.tactic;
+      if (typeof t !== 'object' || !t.name) err(`${w}: tactic には name が必要`);
+      else {
+        if (t.level != null && !(Number.isInteger(t.level) && t.level >= 1 && t.level <= 10)) err(`${w}: tactic.level は1〜10の整数`);
+        if (t.displayedActivationPct != null && !(isNum(t.displayedActivationPct) && t.displayedActivationPct >= 0 && t.displayedActivationPct <= 100)) err(`${w}: tactic.displayedActivationPct は0〜100`);
+        if (t.effectValues != null && !(typeof t.effectValues === 'object' && Object.values(t.effectValues).every(isNum))) err(`${w}: tactic.effectValues は数値のみのオブジェクト`);
+        if (t.version != null && !['current', 'earlier'].includes(t.version)) err(`${w}: tactic.version は current / earlier`);
+      }
+    }
+  });
+  return { ok: !errors.length, errors, warns };
+}
+
+const MODELS = [
+  { id: 'A', label: 'モデルA(簡易近似)', kinds: ['normal', 'phys'], rules: { physModel: 'A' }, ledger: 'modelA.*' },
+  { id: 'B', label: 'モデルB(床を独立処理・係数は仮)', kinds: ['normal', 'phys'], rules: { physModel: 'B' }, ledger: 'modelB.*' },
+  { id: 'S1', label: '計略専用S1(係数は合成の仮置き)', kinds: ['strat'], rules: {}, ledger: 'modelS1(計略).*' },
+];
+const band = (t) => t < 2000 ? '<2000' : t < 5000 ? '2000-4999' : '>=5000';
+function agg() { return { n: 0, obs: 0, abs: 0, signed: 0, ape: 0, by: {} }; }
+function add(a, p, o, key) {
+  for (const t of [a, a.by[key] || (a.by[key] = agg())]) { t.n++; t.obs += o; t.abs += Math.abs(p - o); t.signed += p - o; t.ape += o > 0 ? Math.abs(p - o) / o : 0; }
+}
+const fin = (a) => ({ n: a.n, wAbsErr: a.obs ? a.abs / a.obs : null, bias: a.obs ? a.signed / a.obs : null, mape: a.n ? a.ape / a.n : null });
+
+/* ---------- 戦報の選別(昇格判定の入口) ----------
+ * 昇格判定に使えるのは「合成でなく・検証を通り・重複しない」戦報だけ。
+ * ・合成: synthetic が false 以外、id/出典/版/備考に合成の印があるものは、フラグを偽装していても除外
+ * ・重複: 同じid・同じbattleId・同一内容(指紋)・イベントの8割以上が既出の戦報は、同じ戦闘の再提出として除外 */
+const SYN_RE = /synthetic|合成|テスト用|self-?test/i;
+function isSyntheticOrigin(r) {
+  if (!r || r.synthetic !== false) return true;
+  const s = r.source || {};
+  return SYN_RE.test(String(r.id || '')) || SYN_RE.test(String(s.gameVersion || '')) || SYN_RE.test(String(s.region || '')) || SYN_RE.test(String(s.season || '')) || SYN_RE.test(String(s.note || '')) || SYN_RE.test(String(s.origin || ''));
+}
+const evKey = (e) => [e.kind, e.atk, e.def, e.int == null ? '' : e.int, e.dstInt == null ? '' : e.dstInt, e.troops, e.atkType, e.dstType, e.coef == null ? 1 : e.coef, e.value].join(',');
+function hashStr(t) { let a = 7, b = 13; for (let i = 0; i < t.length; i++) { a = E.hash32(a, t.charCodeAt(i)); b = E.hash32(b ^ 0x5bd1e995, t.charCodeAt(i) + i); } return a.toString(16) + b.toString(16); }
+function fingerprint(r) { return hashStr((r.events || []).map(evKey).sort().join(';')); }
+function screenReports(reports) {
+  const out = { accepted: [], synthetic: [], invalid: [], duplicate: [] }, ids = new Set(), bids = new Set(), fps = new Map(), evSeen = new Set();
+  reports.forEach((r, i) => {
+    const id = (r && r.id) || `#${i}`;
+    if (isSyntheticOrigin(r)) { out.synthetic.push({ id }); return; }
+    const v = validateReport(r); if (!v.ok) { out.invalid.push({ id, errors: v.errors.slice(0, 3) }); return; }
+    const evs = r.events || [], keys = evs.map(evKey), bid = r.source && r.source.battleId, fp = fingerprint(r);
+    let why = null;
+    if (r.id != null && ids.has(r.id)) why = '同じid';
+    else if (bid != null && bids.has(bid)) why = '同じbattleId';
+    else if (fps.has(fp)) why = `内容が同一(${fps.get(fp)})`;
+    else if (keys.length >= 5 && keys.filter(k => evSeen.has(k)).length / keys.length >= 0.8) why = 'イベントの8割以上が既出(同じ戦闘の再提出)';
+    if (why) { out.duplicate.push({ id, reason: why }); return; }
+    if (r.id != null) ids.add(r.id); if (bid != null) bids.add(bid); fps.set(fp, id); keys.forEach(k => evSeen.add(k)); out.accepted.push(r);
+  });
+  return out;
+}
+/* 編成群(同じ編成の近似重複を束ねる単位)は、戦報の sides から計算した値だけで確認する。
+ * 任意の groupKey(自己申告のラベル)や不完全な武将情報(名前だけ・人数不足・戦法なし)では確認しない。 */
+const unitComplete = (u) => !!u && typeof u.name === 'string' && u.name.length > 0 && [0, 1, 2, 3].includes(u.type) && isNum(u.troops0) && u.troops0 > 0 && Array.isArray(u.tactics) && u.tactics.length >= 1 && u.tactics.every(t => t != null && String(t) !== '');
+function derivedGroup(r) {
+  if (!r || !Array.isArray(r.sides) || r.sides.length !== 2) return null;
+  for (const s of r.sides) if (!s || !Array.isArray(s.units) || s.units.length !== 3 || !s.units.every(unitComplete)) return null;
+  return JSON.stringify(r.sides.map(s => s.units.map(u => u.name + '[' + u.tactics.map(String).sort().join(',') + ']').sort()).sort());
+}
+const groupOf = (r) => derivedGroup(r); // 不明(不完全)なら null
+const groupId = (r) => { const d = derivedGroup(r); return d ? 'grp-' + hashStr(d).slice(0, 12) : null; };
+// 学習用/検証用の分割: 同じ編成(groupKey)の近似重複を別群に分けない(編成群が不明な戦報はidで振り分けるが、編成群の数には数えない)
+function splitReports(reports, validationRatio, seed) {
+  const tr = [], va = [];
+  for (const r of reports) (E.hash32(seed || 1, [...(groupOf(r) || 'id:' + r.id)].reduce((h, c) => E.hash32(h, c.charCodeAt(0)), 7)) / 4294967296 < (validationRatio == null ? 0.3 : validationRatio) ? va : tr).push(r);
+  return { train: tr, validation: va };
+}
+// 戦報の集合に対するモデルの統計。モデルの対象で有効なイベント(cleanで必須項目が揃う)を持つ戦報・確認済みの編成群だけを数える
+function statsFor(reports, m) {
+  const rules = E.makeRules(m.rules), a = agg(), reps = new Set(), groups = new Set(); let notClean = 0, missingCoef = 0;
+  for (const r of reports) for (const e of r.events || []) {
+    if (!m.kinds.includes(e.kind)) continue;
+    if (!e.clean) { notClean++; continue; }
+    if (e.kind !== 'normal' && !(isNum(e.coef) && e.coef > 0)) { missingCoef++; continue; }
+    const p = E.predictDamage({ atk: e.atk, def: e.def, int: e.int, dstInt: e.dstInt, troops: e.troops, srcType: e.atkType, dstType: e.dstType, kind: KINDS[e.kind], coef: e.kind === 'normal' ? 1 : e.coef }, rules);
+    add(a, p, e.value, e.kind + '|' + band(e.troops)); reps.add(r); const g = groupOf(r); if (g) groups.add(g);
+  }
+  return Object.assign({ notClean, missingCoef, reportCount: reps.size, groupCount: groups.size, byGroup: Object.fromEntries(Object.entries(a.by).map(([k, v]) => [k, fin(v)])) }, fin(a));
+}
+const stratumOf = (r) => `${r.source.region}|${r.source.gameVersion}|${r.source.season}`;
+function evalStratum(real, synth, G_, opts) {
+  const sp = splitReports(real, G_.validationRatio, opts.seed), out = { independent: { reports: real.length, groups: new Set(real.map(groupOf).filter(Boolean)).size, validationReports: sp.validation.length, trainReports: sp.train.length }, models: {}, selfTest: {}, notClean: 0, missingCoef: 0 };
+  for (const m of MODELS) {
+    const val = statsFor(sp.validation, m), all = statsFor(real, m), st = statsFor(synth, m); let status;
+    if (m.id === 'A') { out.notClean = all.notClean; out.missingCoef = all.missingCoef; }
+    if (!real.length) status = synth.length ? '実戦報なし(合成戦報は動作確認のみ。検証済みへの昇格は不可)' : '戦報なし';
+    else if (!val.n) status = `検証群にこの式の対象となる有効イベントがありません(独立した戦報${real.length}件・編成群${out.independent.groups})`;
+    else if (val.n < G_.minN || val.reportCount < G_.minReports || val.groupCount < G_.minGroups) status = `標本不足(検証群の有効イベント: ${val.n}件/${val.reportCount}戦報/${val.groupCount}編成群。必要: ${G_.minN}件・${G_.minReports}戦報・${G_.minGroups}編成群)`;
+    else status = val.wAbsErr <= G_.wAbsErr ? `ゲート通過(検証群の加重絶対誤差${(val.wAbsErr * 100).toFixed(1)}% ≤ ${G_.wAbsErr * 100}%)→検証済み昇格を提案(監督承認が必要)` : `ゲート未達(検証群${(val.wAbsErr * 100).toFixed(1)}% > ${G_.wAbsErr * 100}%)`;
+    out.models[m.id] = Object.assign({ label: m.label, ledger: m.ledger, nReal: val.n, nSynthetic: 0, status, overall: all, nValidation: val.n, validationReports: val.reportCount, validationGroups: val.groupCount }, val);
+    out.models[m.id].proposeVerified = !!val.n && val.n >= G_.minN && val.reportCount >= G_.minReports && val.groupCount >= G_.minGroups && val.wAbsErr != null && val.wAbsErr <= G_.wAbsErr;
+    out.selfTest[m.id] = { label: m.label, n: st.n, wAbsErr: st.wAbsErr, bias: st.bias, mape: st.mape, note: '合成戦報の自己整合(動作確認)。昇格判定には使われません' };
+  }
+  return out;
+}
+/* 比較。式の検証(昇格判定)は 実戦報のみ・重複除外・検証群のみ・地域/版/シーズンの層ごと で行い、合成戦報は selfTest(動作確認)として別に出す。
+ * gate: 検証群で 有効イベント30件以上・有効戦報5件以上・確認済み編成群3以上・加重絶対誤差10%以下 → 昇格を「提案」(確定は監督承認)。層が混在するときは合算で判定しない */
+function compareEvents(reports, opts) {
+  opts = Object.assign({ gate: GATE, seed: 1 }, opts); const G_ = Object.assign({}, GATE, opts.gate);
+  const sc = screenReports(reports), real = sc.accepted;
+  const synth = []; { const seenS = new Set(); for (const r of reports) if (isSyntheticOrigin(r) && (r.events || []).length) { const k = (r.id || '') + fingerprint(r); if (!seenS.has(k)) { seenS.add(k); synth.push(r); } } }
+  const by = {}; for (const r of real) (by[stratumOf(r)] = by[stratumOf(r)] || []).push(r);
+  const keys = Object.keys(by), strata = {}; for (const k of keys) strata[k] = evalStratum(by[k], [], G_, opts);
+  const one = keys.length === 1 ? strata[keys[0]] : null, base = one || evalStratum(real, synth, G_, opts);
+  if (one) { const st = evalStratum(real, synth, G_, opts); base.selfTest = st.selfTest; }
+  const out = { reports: reports.length, accepted: real.length, rejected: { synthetic: sc.synthetic.length, invalid: sc.invalid.length, duplicate: sc.duplicate.length }, rejectedDetail: { invalid: sc.invalid, duplicate: sc.duplicate }, independent: base.independent, models: base.models, selfTest: base.selfTest || evalStratum([], synth, G_, opts).selfTest, gate: G_, strata, strataCount: keys.length };
+  if (!one && keys.length > 1) for (const id of Object.keys(out.models)) { const m = out.models[id]; m.proposeVerified = false; m.status = `地域・版・シーズンが混在(${keys.length}層)のため合算では判定しません。層ごとの結果(strata)を確認してください`; }
+  out.realReports = real.length; out.excluded = { notClean: base.notClean, missingCoef: base.missingCoef };
+  return out;
+}
+
+// 戦闘全体の比較。reg変換済みの戦法定義(fixtureInfo.fixture.tactics)を名前/IDで解決。未解決の戦法があれば比較不可
+function reportToSim(r, fixtureInfo) {
+  const fx = { generals: [], tactics: [{ id: 0, kind: 0, rate: 1, prep: 0, cd: 0, allowed: 15, fx: [], val: 0, innateOnly: true }], enemies: [], costLimit: 99 };
+  const unresolved = [], tmap = new Map(); const src = fixtureInfo ? fixtureInfo.fixture.tactics : [];
+  const tIdx = (key) => {
+    if (key == null) return 0; if (tmap.has(key)) return tmap.get(key);
+    const t = src.find(x => x.extId === key || x.name === key); if (!t) { unresolved.push(key); return 0; }
+    const id = fx.tactics.length; fx.tactics.push(Object.assign({}, t, { id, innateOnly: false })); tmap.set(key, id); return id;
+  };
+  const teams = r.sides.map(side => ({ u: side.units.map(u => {
+    const ts = (u.tactics || []).map(tIdx); const g = fx.generals.length;
+    fx.generals.push({ id: g, name: u.name, type: u.type, atk: u.atk, def: u.def, int: u.int, spd: u.spd, troops: u.troops0, cost: 0, innate: ts[0] || 0 });
+    return { g, t: [ts[1] || 0, ts[2] || 0] };
+  }) }));
+  return { fx, teams, unresolved: [...new Set(unresolved)] };
+}
+/* 戦報と計算条件の一致確認。一致しない・戦報側が未記載なら「比較不可」(研究用設定などで黙って代用しない)。
+ * 計算条件 fixtureInfo.calc = { tacticLevel(必須:計算に使う戦法Lv), version(任意:計算に使う版), rankUp(既定0), traits(既定[]:計算に反映した特性名) }
+ * 戦報側: units[].tacticLevels(戦法ごと) / source.gameVersion / units[].rankUp / units[].traits(有効だった特性名。無ければ[]を明記) */
+function comparability(r, fixtureInfo) {
+  const calc = (fixtureInfo && fixtureInfo.calc) || {}, why = [];
+  const wantLv = calc.tacticLevel, wantRank = calc.rankUp == null ? 0 : calc.rankUp, wantTr = (calc.traits || []).slice().sort().join(',');
+  if (wantLv == null) why.push('計算側の戦法レベルが指定されていません(calc.tacticLevel)');
+  if (calc.version != null) { const v = r.source && r.source.gameVersion; if (v == null || v === '') why.push('戦報に版(source.gameVersion)の記載がありません'); else if (v !== calc.version) why.push(`版が違います(戦報${v} / 計算${calc.version})`); }
+  (r.sides || []).forEach((s, si) => (s.units || []).forEach((u, ui) => {
+    const at = `${si === 0 ? 'A' : 'B'}${ui}(${u.name})`;
+    if (!Array.isArray(u.tacticLevels) || u.tacticLevels.length !== (u.tactics || []).length) why.push(`${at}: 戦法レベル(tacticLevels)の記載がありません`);
+    else if (wantLv != null && u.tacticLevels.some(l => l !== wantLv)) why.push(`${at}: 戦法レベルが違います(戦報${u.tacticLevels.join('/')} / 計算${wantLv})`);
+    if (u.rankUp == null) why.push(`${at}: 凸数(rankUp)の記載がありません`); else if (u.rankUp !== wantRank) why.push(`${at}: 凸数が違います(戦報${u.rankUp} / 計算${wantRank})`);
+    if (!Array.isArray(u.traits)) why.push(`${at}: 特性(traits)の記載がありません(なしなら[]を明記)`); else if (u.traits.slice().sort().join(',') !== wantTr) why.push(`${at}: 特性が違います(戦報[${u.traits.join(',')}] / 計算[${(calc.traits || []).join(',')}])`);
+  }));
+  return why;
+}
+function compareBattle(r, fixtureInfo, rulesOver, trials) {
+  if (!r.sides || r.sides.length !== 2 || !r.result || !r.result.finalTroops) return { comparable: false, reason: 'sides/result.finalTroops がありません' };
+  const mism = comparability(r, fixtureInfo);
+  if (mism.length) return { comparable: false, reason: '計算条件と一致しないため比較不可: ' + mism.slice(0, 6).join(' / ') + (mism.length > 6 ? ` ほか${mism.length - 6}件` : ''), mismatches: mism };
+  const sim = reportToSim(r, fixtureInfo);
+  if (sim.unresolved.length) return { comparable: false, reason: `未登録/未採用の戦法があり比較できません: ${sim.unresolved.join(', ')}` };
+  const rules = E.makeRules(rulesOver), ctx = E.prepare(sim.fx, sim.teams[0], sim.teams[1], rules), n = trials || 400, S = ctx.s;
+  const fin6 = Array.from({ length: 6 }, () => []); const w = [0, 0, 0];
+  for (let i = 0; i < n; i++) { E.runBattle(ctx, E.hash32(7, i), null); w[S.winner]++; for (let u = 0; u < 6; u++) fin6[u].push(S.troops[u]); }
+  const obs = [...r.result.finalTroops.A, ...r.result.finalTroops.B];
+  const perUnit = fin6.map((a, u) => { a.sort((x, y) => x - y); const mean = a.reduce((x, y) => x + y, 0) / n; return { unit: (u < 3 ? 'A' : 'B') + (u % 3), observed: obs[u], simMean: +mean.toFixed(0), simP5: a[Math.floor(n * 0.05)], simP95: a[Math.floor(n * 0.95)], observedPercentile: +(a.filter(x => x <= obs[u]).length / n).toFixed(3), inside90: obs[u] >= a[Math.floor(n * 0.05)] && obs[u] <= a[Math.floor(n * 0.95)] }; });
+  const ow = r.result.winner === 'A' ? 0 : r.result.winner === 'B' ? 1 : 2;
+  return { comparable: true, trials: n, simWinProb: { A: w[0] / n, B: w[1] / n, draw: w[2] / n }, observedWinner: r.result.winner, observedWinnerSimProb: w[ow] / n, perUnit, insideCount: perUnit.filter(x => x.inside90).length,
+    caveat: '1戦の観測は分布の1サンプル。複数戦の集計で評価すること。式が未検証の間は予測ではなく参考値' };
+}
+
+// 自己整合テスト用の合成戦報(synthetic:true)。観測=指定モデルの期待値に±4.5%の乱数と整数化
+function makeSyntheticEvents(n, seed, modelRules) {
+  const rng = E.mulberry(seed), rules = E.makeRules(modelRules), ev = [];
+  for (let i = 0; i < n; i++) {
+    const e = { kind: rng() < 0.75 ? 'normal' : rng() < 0.5 ? 'phys' : 'strat', turn: 1 + ((rng() * 8) | 0), atk: 50 + Math.floor(rng() * 60), def: 50 + Math.floor(rng() * 60), int: 40 + Math.floor(rng() * 70), dstInt: 40 + Math.floor(rng() * 70),
+      troops: 500 + Math.floor(rng() * 9500), atkType: (rng() * 4) | 0, dstType: (rng() * 4) | 0, clean: true };
+    if (e.kind !== 'normal') e.coef = +(0.8 + rng() * 1.4).toFixed(2);
+    const p = E.predictDamage({ atk: e.atk, def: e.def, int: e.int, dstInt: e.dstInt, troops: e.troops, srcType: e.atkType, dstType: e.dstType, kind: KINDS[e.kind], coef: e.coef == null ? 1 : e.coef }, rules);
+    e.value = Math.max(0, Math.floor(p * (1 + (rng() * 2 - 1) * 0.045))); ev.push(e);
+  }
+  return { schemaVersion: SCHEMA, id: 'synthetic-' + seed, synthetic: true, source: { region: '合成', season: '合成', gameVersion: 'synthetic', collectedAt: '2026-11-29', note: '自己整合テスト用。実ゲームの戦報ではありません' }, events: ev };
+}
+const API = { SCHEMA, GATE, MODELS, groupId, derivedGroup, unitComplete, validateReport, isSyntheticOrigin, screenReports, fingerprint, compareEvents, splitReports, reportToSim, comparability, compareBattle, makeSyntheticEvents };
+G.ShinsenReport = API;
+if (typeof module !== 'undefined' && module.exports) module.exports = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script><script>/* 第5工程 P3-①: 所持管理。端末内(ブラウザ)だけで扱い、通信しない。
+ * 方針: 「不明(null)」と「0/なし」を区別する。不明な項目を0や既定値で黙って埋めない(計算に必要な項目が不明な武将は計算対象外にして理由を返す)。
+ *       武将ごとに個別設定を持つ(全員共通の凸数・レベルを置かない)。
+ *       ゲーム内の上限値(レベル上限等)は未確認のため、型・下限だけを検査し、上限は検査しない(未確認の値を規則として固定しない)。 */
+(function (G) {
+'use strict';
+const SCHEMA = 'holdings-0.1';
+const STATS = ['atk', 'def', 'int', 'spd'];
+const isNum = (x) => typeof x === 'number' && isFinite(x);
+const isInt = (x) => Number.isInteger(x);
+const unk = (x) => x === null || x === undefined; // 不明
+
+function create() {
+  return { schema: SCHEMA, updatedAt: null,
+    costLimit: null,                 // 部隊コスト上限(不明=null。既定で9にしない)
+    facilityLevel: null,             // 施設レベル(不明=null)
+    troopLevels: { '足軽': null, '騎兵': null, '弓兵': null, '鉄砲': null }, // 兵種レベル(不明=null, 0は0)
+    generals: {},                    // 武将名 → generalEntry
+    tactics: {} };                   // 戦法名 → { owned: true|false|null }(武将に紐づかない所持)
+}
+function generalEntry(over) {
+  return Object.assign({ owned: null,   // true=所持 / false=未所持 / null=不明(不明は計算対象に入れない)
+    level: null, rankUp: null,          // 武将レベル / 凸数(0〜)。不明=null
+    stats: null,                        // { atk, def, int, spd } 基礎能力(不明=null。部分的に不明なら各値null)
+    allocation: null,                   // 能力値の振り分け点 { atk, def, int, spd }(不明=null、0は0点)
+    equipment: null, skills: null,      // 装備 / 特技(名前の配列。不明=null、なし=[])
+    awakened: null,                     // 覚醒済みか(true/false/null)
+    tacticSlots: null,                  // 解放済み戦法枠の数(不明=null)
+    tactics: {} },                      // 所持戦法 名前 → { owned:true|false|null, level:1〜10|null }
+  over || {});
+}
+function setGeneral(h, name, patch) {
+  if (!name) throw new Error('武将名が空です');
+  h.generals[name] = Object.assign(generalEntry(), h.generals[name] || {}, patch || {}); h.updatedAt = new Date().toISOString(); return h.generals[name];
+}
+function setTactic(h, name, patch) { h.tactics[name] = Object.assign({ owned: null }, h.tactics[name] || {}, patch || {}); h.updatedAt = new Date().toISOString(); return h.tactics[name]; }
+function setGeneralTactic(h, gname, tname, patch) {
+  const g = h.generals[gname] || setGeneral(h, gname); g.tactics[tname] = Object.assign({ owned: null, level: null }, g.tactics[tname] || {}, patch || {}); h.updatedAt = new Date().toISOString(); return g.tactics[tname];
+}
+
+/* ---------- 検査 ---------- */
+function validate(h) {
+  const errs = [], warns = [];
+  if (!h || typeof h !== 'object') return { ok: false, errors: ['所持データがありません'], warnings: [] };
+  if (h.schema !== SCHEMA) errs.push(`schema は ${SCHEMA} である必要があります(受け取った値: ${h.schema})`);
+  const optInt = (v, w, min) => { if (!unk(v) && !(isInt(v) && v >= min)) errs.push(`${w}: ${min}以上の整数か不明(null)にしてください(${v})`); };
+  optInt(h.costLimit, '部隊コスト上限', 1); optInt(h.facilityLevel, '施設レベル', 0);
+  for (const k of Object.keys(h.troopLevels || {})) optInt(h.troopLevels[k], `兵種レベル(${k})`, 0);
+  for (const [name, g] of Object.entries(h.generals || {})) {
+    const w = `武将「${name}」`;
+    if (![true, false, null, undefined].includes(g.owned)) errs.push(`${w}: owned は true/false/null`);
+    optInt(g.level, `${w}のレベル`, 1); optInt(g.rankUp, `${w}の凸数`, 0); optInt(g.tacticSlots, `${w}の戦法枠`, 0);
+    if (![true, false, null, undefined].includes(g.awakened)) errs.push(`${w}: awakened は true/false/null`);
+    for (const f of ['stats', 'allocation']) if (!unk(g[f])) { if (typeof g[f] !== 'object') errs.push(`${w}: ${f} はオブジェクトか不明(null)`); else for (const s of STATS) { const v = g[f][s]; if (!unk(v) && !(isNum(v) && v >= 0)) errs.push(`${w}: ${f}.${s} は0以上の数か不明(null)`); } }
+    for (const f of ['equipment', 'skills']) if (!unk(g[f]) && !Array.isArray(g[f])) errs.push(`${w}: ${f} は配列か不明(null)`);
+    for (const [tn, t] of Object.entries(g.tactics || {})) { if (![true, false, null, undefined].includes(t.owned)) errs.push(`${w}の戦法「${tn}」: owned が不正`); if (!unk(t.level) && !(isInt(t.level) && t.level >= 1 && t.level <= 10)) errs.push(`${w}の戦法「${tn}」: レベルは1〜10か不明(null)`); }
+  }
+  for (const [tn, t] of Object.entries(h.tactics || {})) if (![true, false, null, undefined].includes(t.owned)) errs.push(`戦法「${tn}」: owned が不正`);
+  return { ok: !errs.length, errors: errs, warnings: warns };
+}
+
+/* ---------- 保存/復元(JSON。端末内のファイルかlocalStorage。通信しない) ---------- */
+function serialize(h) { const v = validate(h); if (!v.ok) throw new Error('所持データが不正です: ' + v.errors[0]); return JSON.stringify(h); }
+function restore(text) {
+  let h; try { h = JSON.parse(text); } catch (e) { return { ok: false, errors: ['JSONとして読めません: ' + e.message] }; }
+  const v = validate(h); return v.ok ? { ok: true, holdings: h } : { ok: false, errors: v.errors };
+}
+
+/* ---------- 計算への反映 ----------
+ * 武将ごとに「計算に必要な項目が分かっているか」を判定する。不明な武将は計算対象外(理由つき)。0とnullは別。
+ * need: { stats:true, level:true, rankUp:true }(既定は能力値のみ必須。凸数が不明な武将を凸数0として扱わない) */
+function usability(h, name, need) {
+  need = Object.assign({ owned: true, stats: true, level: false, rankUp: false }, need || {});
+  const g = h.generals[name]; if (!g) return { usable: false, reasons: ['所持データにありません(不明)'] };
+  const why = [];
+  if (g.owned === false) why.push('未所持'); else if (g.owned == null) why.push('所持かどうか不明');
+  if (need.stats && !(g.stats && STATS.every(s => isNum(g.stats[s])))) why.push('能力値が不明(一部不明を含む)');
+  if (need.level && unk(g.level)) why.push('武将レベルが不明');
+  if (need.rankUp && unk(g.rankUp)) why.push('凸数が不明');
+  return { usable: !why.length, reasons: why };
+}
+// 振り分け点を足した実効的な基礎能力。振り分け不明(null)のときは不明のまま(0にしない)
+function effectiveBase(h, name) {
+  const g = h.generals[name]; if (!g || !g.stats) return null;
+  if (unk(g.allocation)) return { stats: g.stats, allocationKnown: false };
+  const o = {}; for (const s of STATS) o[s] = unk(g.stats[s]) ? null : g.stats[s] + (unk(g.allocation[s]) ? 0 : g.allocation[s]);
+  return { stats: o, allocationKnown: STATS.every(s => !unk(g.allocation[s])) };
+}
+/* fixtureの武将(名前)と戦法(名前)を、所持データで絞る cons を作る。
+ * 所持が true と確認できた武将・戦法だけを使う(不明・未所持は混入させない)。戻り値: { cons, unusable:[{name,reasons}], ownedTacticIds, ownedGeneralIds } */
+function toCons(h, fx, opts) {
+  opts = opts || {}; const need = opts.need;
+  const banned = [], unusable = [], ownedGeneralIds = [];
+  for (const g of fx.generals) {
+    if (g.id === undefined) continue;
+    const u = usability(h, g.name, need);
+    if (u.usable) ownedGeneralIds.push(g.id); else { banned.push(g.id); unusable.push({ name: g.name, reasons: u.reasons }); }
+  }
+  const ownedTacticIds = [];
+  for (const t of fx.tactics) {
+    if (t.innateOnly) continue; // 固有戦法は武将側(所持武将)で決まる
+    const gOwn = Object.values(h.generals).some(g => g.owned === true && g.tactics && g.tactics[t.name] && g.tactics[t.name].owned === true);
+    const own = (h.tactics[t.name] && h.tactics[t.name].owned === true) || gOwn;
+    if (own) ownedTacticIds.push(t.id);
+  }
+  const cons = { banned, ownedTactics: ownedTacticIds };
+  if (h.costLimit != null) cons.costLimit = h.costLimit; // 不明(null)なら指定しない(既定9を勝手に入れない)
+  return { cons, unusable, ownedTacticIds, ownedGeneralIds, costLimitKnown: h.costLimit != null };
+}
+// 武将別の凸数(研究用fixtureのrankUpsに渡す)。不明は含めない(0にしない)
+function rankUps(h) { const o = {}; for (const [n, g] of Object.entries(h.generals)) if (!unk(g.rankUp)) o[n] = g.rankUp; return o; }
+function summary(h) {
+  const gs = Object.values(h.generals); return { generals: gs.length, owned: gs.filter(g => g.owned === true).length, notOwned: gs.filter(g => g.owned === false).length, unknownOwnership: gs.filter(g => g.owned == null).length };
+}
+
+const API = { SCHEMA, STATS, create, generalEntry, setGeneral, setTactic, setGeneralTactic, validate, serialize, restore, usability, effectiveBase, toCons, rankUps, summary };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else G.ShinsenHoldings = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script><script>/* 第5工程 P3-②: 戦法データ管理(端末内)。levels.js のセル(byLevel/conflict)を使う。
+ * 方針: Lv1〜10を個別に入力する/掲載のないレベルは補間しない(unknown)/外側発動率と内部確率は別パラメータ/大将技は別枠/
+ *       地域・シーズン・調整版を持つ/出典と確認画像(端末内で読み込み、ハッシュと名前だけ記録。画像本体は送らない)/出典間で値が違えば矛盾として保留(解消まで使わない)。
+ * ここに入れた値は未検証(tier=unverified)で、式の昇格には一切使わない。 */
+(function (G) {
+'use strict';
+const L = G.ShinsenLevels || require('./levels.js');
+const SCHEMA = 'tacticdata-0.1';
+// パラメータ名: 外側発動率と内部確率は別。大将技は commander.* の別枠
+const PARAMS = { 'rate.outer': '外側発動率(画面表示)', 'rate.inner': '内部確率(式に入れる確率)', 'dmg': 'ダメージ率', 'heal': '回復率', 'grant': '付与量', 'commander.dmg': '大将技ダメージ率', 'commander.heal': '大将技回復率', 'commander.grant': '大将技付与量', 'commander.rate.outer': '大将技 外側発動率' };
+
+function create() { return { schema: SCHEMA, tactics: {}, sources: {}, updatedAt: null }; }
+const ctxKey = (c) => [c.region || '', c.season || '', c.version || ''].join('|');
+function ensure(db, name) { return db.tactics[name] || (db.tactics[name] = { name, params: {} }); }
+/* 出典(確認画像を含む)。image: { name, hash, size } だけを持ち、バイト列は持たない */
+function addSource(db, s) {
+  if (!s || !s.id) throw new Error('出典にはidが必要です');
+  db.sources[s.id] = { id: s.id, label: s.label || '', kind: s.kind || 'text', confirmedAt: s.confirmedAt || null, image: s.image ? { name: s.image.name, hash: s.image.hash, size: s.image.size } : null };
+  return db.sources[s.id];
+}
+// 値の入力。キー = パラメータ + 地域|シーズン|調整版。同じレベルに別の値が別出典から入ると矛盾(保留)にする。未入力のレベルは補間しない
+function put(db, name, param, level, value, meta) {
+  meta = meta || {};
+  if (!PARAMS[param] && !/^[\w.]+$/.test(param)) throw new Error('パラメータ名が不正: ' + param);
+  if (!Number.isInteger(level) || level < 1 || level > 10) throw new Error('レベルは1〜10の整数: ' + level);
+  if (value !== null && !(typeof value === 'number' && isFinite(value))) throw new Error('値は数値(または未掲載のnull)');
+  if (!meta.source) throw new Error('出典(source)が必要です。出典の無い値は登録できません');
+  if (!db.sources[meta.source]) throw new Error('出典が未登録です: ' + meta.source);
+  const t = ensure(db, name), key = param + '@' + ctxKey(meta), slot = t.params[key] || (t.params[key] = { param, context: { region: meta.region || '', season: meta.season || '', version: meta.version || '' }, cell: L.cell({}, { tier: 'unverified', source: meta.source }), obs: {} });
+  if (value === null) return slot; // 未掲載は記録しない(0にも補間にもしない)
+  (slot.obs[level] = slot.obs[level] || []).push({ value, source: meta.source });
+  const vals = [...new Set(slot.obs[level].map(o => o.value))];
+  if (vals.length === 1) { slot.cell.byLevel[level] = vals[0]; if (slot.cell.conflict && slot.cell.conflict.level === level) delete slot.cell.conflict; }
+  else { delete slot.cell.byLevel[level]; slot.cell.conflict = { level, unresolved: true, candidates: slot.obs[level].map(o => ({ value: o.value, source: o.source })) }; }
+  db.updatedAt = new Date().toISOString(); return slot;
+}
+// 矛盾の解消(出典を選ぶ)。選んだ出典と理由を残す
+function resolve(db, name, param, ctx, level, chosenSource, reason) {
+  const slot = (db.tactics[name] || { params: {} }).params[param + '@' + ctxKey(ctx || {})]; if (!slot || !slot.cell.conflict) return { ok: false, error: '矛盾はありません' };
+  const c = slot.obs[level] && slot.obs[level].find(o => o.source === chosenSource); if (!c) return { ok: false, error: '選んだ出典の値がありません' };
+  slot.cell.byLevel[level] = c.value; slot.cell.conflict = Object.assign({}, slot.cell.conflict, { unresolved: false, resolution: { source: chosenSource, reason: reason || '' } }); return { ok: true };
+}
+// 取得: 補間しない。status = known | unknown | conflict
+function get(db, name, param, ctx, level) {
+  const slot = db.tactics[name] && db.tactics[name].params[param + '@' + ctxKey(ctx || {})];
+  return L.getLevel(slot ? slot.cell : null, level);
+}
+// 登録済みの矛盾一覧(未解決は計算に使わない)
+function conflicts(db) {
+  const out = [];
+  for (const t of Object.values(db.tactics)) for (const [k, s] of Object.entries(t.params)) if (s.cell.conflict) out.push({ tactic: t.name, key: k, level: s.cell.conflict.level, open: s.cell.conflict.unresolved !== false, candidates: s.cell.conflict.candidates });
+  return out;
+}
+// 外側発動率と内部確率が混同されていないかの確認: 内部確率が外側発動率と全レベルで同値ならその旨を注意として返す(自動変換はしない)
+function rateWarnings(db) {
+  const w = [];
+  for (const t of Object.values(db.tactics)) for (const s of Object.values(t.params)) if (s.param === 'rate.inner') {
+    const o = t.params['rate.outer@' + ctxKey(s.context)]; if (!o) continue;
+    const ls = Object.keys(s.cell.byLevel); if (ls.length && ls.every(l => o.cell.byLevel[l] === s.cell.byLevel[l])) w.push(`${t.name}: 内部確率が外側発動率と同じ値です(別物として入力されているか確認してください。自動変換はしません)`);
+  }
+  return w;
+}
+// 確認画像: 端末内で読んだバイト列のハッシュ(重複画像の検出用)。cyrb53型の53bitハッシュ(暗号用途ではない)
+function hashBytes(u8) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < u8.length; i++) { const c = u8[i]; h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909); h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0');
+}
+function imageSource(id, name, u8, label) { return { id, kind: 'image', label: label || name, image: { name, hash: hashBytes(u8), size: u8.length } }; }
+function duplicateImages(db) { const m = {}; for (const s of Object.values(db.sources)) if (s.image) (m[s.image.hash] = m[s.image.hash] || []).push(s.id); return Object.entries(m).filter(([, v]) => v.length > 1).map(([hash, ids]) => ({ hash, ids })); }
+function validate(db) {
+  const errs = []; if (!db || db.schema !== SCHEMA) return { ok: false, errors: ['schema が違います'] };
+  for (const t of Object.values(db.tactics)) for (const [k, s] of Object.entries(t.params)) { for (const e of L.validateCell(s.cell, `${t.name}/${k}`)) errs.push(e); for (const o of Object.values(s.obs || {}).flat()) if (!db.sources[o.source]) errs.push(`${t.name}/${k}: 出典「${o.source}」が未登録`); }
+  return { ok: !errs.length, errors: errs };
+}
+const serialize = (db) => { const v = validate(db); if (!v.ok) throw new Error(v.errors[0]); return JSON.stringify(db); };
+function restore(text) { let db; try { db = JSON.parse(text); } catch (e) { return { ok: false, errors: ['JSONとして読めません'] }; } const v = validate(db); return v.ok ? { ok: true, db } : { ok: false, errors: v.errors }; }
+
+const API = { SCHEMA, PARAMS, create, addSource, put, resolve, get, conflicts, rateWarnings, hashBytes, imageSource, duplicateImages, validate, serialize, restore };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else G.ShinsenTacticData = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script><script>/* 第5工程 P3-③: 戦報の登録(入力・読み込み・書き出し・匿名化・重複検出)。端末内で完結し、通信しない。
+ * 入力途中(draft)と検証に使える戦報(ready)を区別する。draft は検証・共有書き出しに入らない。
+ * 共有用の書き出し(bundle)は匿名化済みの ready 戦報だけで、所持データや確認画像の本体は含まない(確認画像はハッシュと名前だけ)。 */
+(function (G) {
+'use strict';
+const P = G.ShinsenReport || require('./report.js');
+const BUNDLE = 'reportbundle-0.1';
+const UNIT_KEYS = ['name', 'type', 'atk', 'def', 'int', 'spd', 'troops0', 'tactics', 'tacticLevels', 'rankUp', 'traits'];
+const SOURCE_KEYS = ['region', 'season', 'gameVersion', 'collectedAt', 'consent', 'anonymized', 'battleId'];
+const TOP_KEYS = ['schemaVersion', 'id', 'synthetic', 'source', 'sides', 'result', 'events', 'evidence'];
+const pick = (o, ks) => { const r = {}; for (const k of ks) if (o && o[k] !== undefined) r[k] = o[k]; return r; };
+
+/* 匿名化: 許可リストにある項目だけを残す(プレイヤー名・一門名・サーバーID・自由記述の備考などは落とす)。
+ * 自由記述は個人情報を含み得るため残さない。idが英数字・ハイフンのみ(40字以内)でなければ内容から作り直す。 */
+function anonymize(r) {
+  const o = pick(r, TOP_KEYS); o.source = pick(r.source || {}, SOURCE_KEYS);
+  if (o.sides) o.sides = o.sides.map(s => ({ units: (s.units || []).map(u => pick(u, UNIT_KEYS)) }));
+  if (o.evidence) o.evidence = o.evidence.map(e => pick(e, ['name', 'hash', 'size'])); // 画像本体は持たない
+  if (typeof o.id !== 'string' || !/^[\w-]{1,40}$/.test(o.id)) o.id = 'rpt-' + P.fingerprint(o).slice(0, 12);
+  if (o.source.battleId != null && !/^[\w-]{1,40}$/.test(String(o.source.battleId))) delete o.source.battleId;
+  o.source.anonymized = true; return o;
+}
+/* 状態: draft(入力途中) / ready(検証に使える)。ready の level: 'events'(イベント比較に使える) / 'battle'(戦闘比較にも使える)。
+ * 足りないものは missing に列挙する。 */
+function status(r) {
+  const v = P.validateReport(r), missing = v.ok ? [] : v.errors.slice();
+  if (!v.ok) return { status: 'draft', level: null, missing, warnings: v.warns || [] };
+  const hasEv = (r.events || []).length > 0;
+  const hasBattle = !!(r.result && r.result.finalTroops) && !!P.derivedGroup(r) && r.sides.every(s => s.units.every(u => Array.isArray(u.tacticLevels) && u.rankUp != null && Array.isArray(u.traits)));
+  if (!hasEv && !hasBattle) return { status: 'draft', level: null, missing: ['イベントも戦闘比較用の項目も無い(events か sides+result+戦法Lv/凸数/特性)'], warnings: v.warns };
+  return { status: 'ready', level: hasBattle ? 'battle' : 'events', missing: hasBattle ? [] : ['戦闘比較には sides(完全)・result.finalTroops・各武将の tacticLevels/rankUp/traits が必要'], warnings: v.warns };
+}
+/* 入力フォームの値から戦報を組み立てる(型変換と最小限の整形のみ。不足は draft として残る) */
+function fromForm(f) {
+  const num = (x) => (x === '' || x == null ? undefined : +x), unit = (u) => ({ name: u.name || undefined, type: num(u.type), atk: num(u.atk), def: num(u.def), int: num(u.int), spd: num(u.spd), troops0: num(u.troops0),
+    tactics: (u.tactics || []).filter(x => x), tacticLevels: u.tacticLevels ? u.tacticLevels.map(num) : undefined, rankUp: num(u.rankUp), traits: u.traits });
+  const r = { schemaVersion: P.SCHEMA, id: f.id || undefined, synthetic: false, source: { region: f.region, season: f.season, gameVersion: f.gameVersion, collectedAt: f.collectedAt, consent: !!f.consent, anonymized: false, battleId: f.battleId || undefined }, events: f.events || [] };
+  if (f.sides) r.sides = f.sides.map(s => ({ units: (s.units || []).map(unit) }));
+  if (f.finalTroops) r.result = { winner: f.winner, finalTroops: f.finalTroops };
+  return r;
+}
+/* 読み込み: 複数ファイル(テキストの配列)を一度に。1件の戦報・配列・bundleのいずれも可。
+ * 戻り値: { ready:[匿名化済み], drafts:[{id,missing}], duplicates:[{id,reason}], rejected:[{file,error}] }
+ * 実戦報(synthetic:false)で匿名化・同意が無いものは、anonymize() を通した上で consent が無ければ draft に回す */
+function importTexts(texts, existing) {
+  const out = { ready: [], drafts: [], duplicates: [], rejected: [] }, items = [];
+  (texts || []).forEach((t, fi) => {
+    let j; try { j = JSON.parse(t); } catch (e) { out.rejected.push({ file: fi, error: 'JSONとして読めません: ' + e.message }); return; }
+    const arr = Array.isArray(j) ? j : (j && j.bundle === BUNDLE && Array.isArray(j.reports)) ? j.reports : [j];
+    arr.forEach((r, k) => items.push({ r, tag: `${fi}:${k}` }));
+  });
+  const cand = [];
+  for (const { r, tag } of items) {
+    if (!r || typeof r !== 'object' || r.schemaVersion !== P.SCHEMA) { out.rejected.push({ file: tag, error: 'report-0.1 の戦報ではありません' }); continue; }
+    const a = anonymize(r), st = status(a);
+    if (st.status !== 'ready') { out.drafts.push({ id: a.id, missing: st.missing.slice(0, 4) }); continue; }
+    cand.push(a);
+  }
+  const sc = P.screenReports([...(existing || []), ...cand]), keep = new Set(sc.accepted);
+  for (const a of cand) { if (keep.has(a)) out.ready.push(a); }
+  for (const d of sc.duplicate) out.duplicates.push(d);
+  for (const s of sc.synthetic) out.rejected.push({ file: s.id, error: '合成/テスト用の印があるため実戦報として取り込めません' });
+  for (const s of sc.invalid) out.rejected.push({ file: s.id, error: (s.errors || []).join(' / ') });
+  return out;
+}
+// 共有用の書き出し。ready のみ・匿名化済みのみ(drafts・所持データは含めない)
+function exportBundle(reports) {
+  const ready = reports.map(anonymize).filter(r => status(r).status === 'ready');
+  return JSON.stringify({ bundle: BUNDLE, exportedAt: new Date().toISOString(), count: ready.length, reports: ready }, null, 1);
+}
+
+const API = { BUNDLE, anonymize, status, fromForm, importTexts, exportBundle };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else G.ShinsenReportIO = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script><script>/* 第5工程 P3-④: 編成条件。名前で指定した条件を、エンジンの cons(合法性判定・候補生成)と評価目的に変換する。
+ * 条件の矛盾・存在しない名前・所持外の指定は、黙って無視せずエラーにする。 */
+(function (G) {
+'use strict';
+const E = G.ShinsenEngine || require('./engine.js');
+const H = G.ShinsenHoldings || (typeof module !== 'undefined' ? require('./holdings.js') : null);
+const TYPES = { '足軽': 0, '騎兵': 1, '弓兵': 2, '鉄砲': 3 };
+// 評価目的: 探索の採点方針であり、ゲーム内の勝敗ルールではない。既定は win(従来どおり。基準回帰はこの設定で行う)
+const OBJECTIVES = {
+  win: '勝率重視(既定。勝1/敗0、引分は設定に従う)',
+  firepower: '火力重視(敵の兵力を減らした割合の平均)',
+  durability: '耐久重視(自軍の残存兵力割合の平均)',
+  stability: '安定性重視(平均スコアと最悪の相手に対するスコアの平均)',
+};
+
+/* spec = { requiredGenerals, bannedGenerals, requiredTactics, bannedTactics, commander, troopTypes:['足軽'|0..], costLimit, objective } (すべて任意)
+ * holdings を渡すと、所持が確認できた武将・戦法だけを使う(未所持・不明は混入させない) */
+function compile(spec, fx, holdings) {
+  spec = spec || {}; const errors = [], warnings = [];
+  const gid = (n) => { const g = fx.generals.find(x => x.name === n); if (!g) errors.push(`武将「${n}」は登録データにありません`); return g ? g.id : null; };
+  const tid = (n) => { const t = fx.tactics.find(x => x.name === n && x.id !== 0); if (!t) errors.push(`戦法「${n}」は登録データにありません`); return t ? t.id : null; };
+  const req = (spec.requiredGenerals || []).map(gid).filter(x => x != null), ban = (spec.bannedGenerals || []).map(gid).filter(x => x != null);
+  const reqT = (spec.requiredTactics || []).map(tid).filter(x => x != null), banT = (spec.bannedTactics || []).map(tid).filter(x => x != null);
+  const cons = {}; let owned = null;
+  if (holdings) {
+    const o = H.toCons(holdings, fx); owned = o; cons.banned = o.cons.banned.slice(); cons.ownedTactics = o.cons.ownedTactics.slice();
+    if (o.cons.costLimit != null) cons.costLimit = o.cons.costLimit; else warnings.push('部隊コスト上限が不明のため、登録データ側の値を使います(所持データで設定すると確実です)');
+    for (const g of req) { const u = o.unusable.find(x => fx.generals[g] && x.name === fx.generals[g].name); if (u) errors.push(`必須の武将「${u.name}」は使えません(${u.reasons.join('、')})`); }
+    for (const t of reqT) if (!fx.tactics[t].innateOnly && !o.ownedTacticIds.includes(t)) errors.push(`必須の戦法「${fx.tactics[t].name}」は所持が確認できていません`);
+  }
+  cons.banned = [...new Set([...(cons.banned || []), ...ban])];
+  if (spec.costLimit != null) { if (!(Number.isInteger(spec.costLimit) && spec.costLimit >= 1)) errors.push('コスト上限は1以上の整数'); else cons.costLimit = spec.costLimit; }
+  for (const g of req) if (cons.banned.includes(g) && ban.includes(g)) errors.push(`武将「${fx.generals[g].name}」が必須と使用禁止の両方に指定されています`);
+  for (const t of reqT) if (banT.includes(t)) errors.push(`戦法「${fx.tactics[t].name}」が必須と使用禁止の両方に指定されています`);
+  if (req.length > 3) errors.push('必須の武将は最大3名です');
+  if (req.length) cons.locked = req;
+  if (spec.commander != null) {
+    const c = gid(spec.commander);
+    if (c != null) { cons.commander = c; if (cons.banned.includes(c)) errors.push(`大将に指定した「${spec.commander}」は使えません(禁止/未所持/不明)`); cons.locked = [...new Set([c, ...(cons.locked || [])])]; if (cons.locked.length > 3) errors.push('大将固定と必須の武将の合計が3名を超えています'); }
+  }
+  if (spec.troopTypes && spec.troopTypes.length) {
+    const ts = spec.troopTypes.map(x => typeof x === 'number' ? x : TYPES[x]); if (ts.some(x => x == null || ![0, 1, 2, 3].includes(x))) errors.push('兵種指定は 足軽/騎兵/弓兵/鉄砲(0〜3)');
+    else { cons.troopTypes = ts; for (const g of req) if (!ts.includes(fx.generals[g].type)) errors.push(`必須の武将「${fx.generals[g].name}」は指定の兵種ではありません`); }
+  }
+  if (reqT.length) cons.requiredTactics = reqT; if (banT.length) cons.bannedTactics = banT;
+  const obj = spec.objective || 'win'; if (!OBJECTIVES[obj]) errors.push('評価目的が不明: ' + obj);
+  // 探索プール: 兵種指定・禁止・所持で絞る(拒否サンプリングの無駄を減らす)
+  const pools = { gen: fx.generals.map(g => g.id).filter(g => !cons.banned.includes(g) && (!cons.troopTypes || cons.troopTypes.includes(fx.generals[g].type))) };
+  let tp = E.extraTacticIds(fx).filter(t => !banT.includes(t)); if (cons.ownedTactics) tp = tp.filter(t => cons.ownedTactics.includes(t)); pools.tac = tp;
+  for (const g of req) if (!pools.gen.includes(g)) pools.gen.push(g);
+  const feas = errors.length ? null : E.feasibility(fx, cons, pools);
+  if (feas && !feas.ok) errors.push('この条件では編成できません: ' + feas.reason);
+  return { ok: !errors.length, errors, warnings, cons, pools, rules: { objective: { kind: obj } }, unusable: owned ? owned.unusable : [] };
+}
+
+/* 複数部隊の重複制約: 同じ武将・同じ戦法を複数部隊で使わない(指定により選択)。 */
+function disjointViolations(teams, fx, opts) {
+  opts = Object.assign({ generals: true, tactics: true }, opts || {}); const v = [], gs = new Map(), ts = new Map();
+  teams.forEach((tm, i) => { for (const s of tm.u) {
+    const g = fx.generals[s.g]; if (opts.generals) { if (gs.has(s.g)) v.push(`武将「${g.name}」が部隊${gs.get(s.g) + 1}と部隊${i + 1}で重複`); else gs.set(s.g, i); }
+    if (opts.tactics) for (const t of [g.innate, s.t[0], s.t[1]]) { if (t === 0) continue; if (ts.has(t) && ts.get(t) !== i) v.push(`戦法「${fx.tactics[t].name}」が部隊${ts.get(t) + 1}と部隊${i + 1}で重複`); else ts.set(t, i); }
+  } });
+  return v;
+}
+/* 複数部隊の順次計画(貪欲法): 部隊1の最良編成が使った武将・戦法を部隊2以降から除く。全体最適は保証しない(明示)。
+ * search(cons, pools, index) は { team } か null を返す関数(非同期可)。 */
+async function planTeams(fx, nTeams, spec, holdings, search, opts) {
+  opts = Object.assign({ generals: true, tactics: true }, opts || {}); const teams = [], notes = ['貪欲法(部隊1から順に最良を確定)のため、部隊全体の最適は保証しません'];
+  let banG = [...(spec.bannedGenerals || [])], banT = [...(spec.bannedTactics || [])];
+  for (let i = 0; i < nTeams; i++) {
+    const sp = Object.assign({}, spec, { bannedGenerals: banG, bannedTactics: banT, requiredGenerals: i === 0 ? spec.requiredGenerals : [], commander: i === 0 ? spec.commander : null, requiredTactics: i === 0 ? spec.requiredTactics : [] });
+    const c = compile(sp, fx, holdings); if (!c.ok) return { ok: false, teams, error: `部隊${i + 1}: ${c.errors[0]}`, notes };
+    const r = await search(c.cons, c.pools, i, c.rules); if (!r || !r.team) return { ok: false, teams, error: `部隊${i + 1}の編成が見つかりません(残りの武将・戦法が足りない可能性)`, notes };
+    teams.push(r.team);
+    for (const s of r.team.u) { const g = fx.generals[s.g]; if (opts.generals) banG.push(g.name); if (opts.tactics) for (const t of [g.innate, s.t[0], s.t[1]]) if (t !== 0) banT.push(fx.tactics[t].name); }
+  }
+  return { ok: true, teams, violations: disjointViolations(teams, fx, opts), notes };
+}
+
+const API = { TYPES, OBJECTIVES, compile, disjointViolations, planTeams };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else G.ShinsenConstraints = API;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
+</script><script>/* 第5工程: 入力基盤のUI。すべて端末内(localStorage・ファイル)で完結し、通信しない。 */
+(function () {
+'use strict';
+const E = ShinsenEngine, H = ShinsenHoldings, TD = ShinsenTacticData, RIO = ShinsenReportIO, K = ShinsenConstraints, P = ShinsenReport;
+const $ = (id) => document.getElementById(id), esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const KEY = { h: 'shinsen.holdings', t: 'shinsen.tacticdata', r: 'shinsen.reports' };
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } } };
+const num = (v) => { v = String(v).trim(); if (v === '') return null; const n = +v; return isFinite(n) ? n : NaN; };
+const tri = (v) => v === '' ? null : v === '1';
+const list = (v) => { v = String(v).trim(); return v === '' ? null : v.split(/[,、]/).map(x => x.trim()).filter(Boolean); };
+const names = (v) => String(v).split(/[,、]/).map(x => x.trim()).filter(Boolean);
+function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+const readText = (f) => new Promise((ok, ng) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ng(r.error); r.readAsText(f); });
+const readBytes = (f) => new Promise((ok, ng) => { const r = new FileReader(); r.onload = () => ok(new Uint8Array(r.result)); r.onerror = () => ng(r.error); r.readAsArrayBuffer(f); });
+
+let h = (() => { const t = store.get(KEY.h); if (t) { const r = H.restore(t); if (r.ok) return r.holdings; } return H.create(); })();
+let td = (() => { const t = store.get(KEY.t); if (t) { const r = TD.restore(t); if (r.ok) return r.db; } return TD.create(); })();
+let reports = (() => { try { return JSON.parse(store.get(KEY.r) || '[]'); } catch (e) { return []; } })();
+let drafts = [];
+const saveH = () => { try { store.set(KEY.h, H.serialize(h)); } catch (e) { $('hOut').textContent = '保存できません: ' + e.message; } };
+const saveT = () => { try { store.set(KEY.t, TD.serialize(td)); } catch (e) { $('tOut').textContent = '保存できません: ' + e.message; } };
+const saveR = () => store.set(KEY.r, JSON.stringify(reports));
+
+/* ---- 1. 所持 ---- */
+function showH() {
+  $('hCost').value = h.costLimit == null ? '' : h.costLimit; $('hFac').value = h.facilityLevel == null ? '' : h.facilityLevel;
+  ['足軽', '騎兵', '弓兵', '鉄砲'].forEach((n, i) => { $('hT' + i).value = h.troopLevels[n] == null ? '' : h.troopLevels[n]; });
+  const s = H.summary(h), v = H.validate(h);
+  $('hOut').innerHTML = `武将 ${s.generals}名(所持${s.owned}/未所持${s.notOwned}/所持不明${s.unknownOwnership})` + (v.ok ? '' : `<br><span class="ng">${esc(v.errors.slice(0, 3).join(' / '))}</span>`);
+  const q = (x) => x == null ? '<span class="small">不明</span>' : esc(x);
+  $('hTable').innerHTML = '<tr><th>武将</th><th>所持</th><th>Lv</th><th>凸</th><th>能力値</th><th>戦法</th></tr>' + Object.entries(h.generals).map(([n, g]) => `<tr><td>${esc(n)}</td><td>${g.owned == null ? q(null) : g.owned ? '所持' : '未所持'}</td><td>${q(g.level)}</td><td>${q(g.rankUp)}</td><td>${g.stats ? H.STATS.map(k => q(g.stats[k])).join('/') : q(null)}</td><td>${esc(Object.entries(g.tactics || {}).map(([t, x]) => t + (x.level != null ? ':' + x.level : '')).join(', '))}</td></tr>`).join('');
+}
+$('hApplyG').onclick = () => {
+  const c = num($('hCost').value), f = num($('hFac').value), tl = [0, 1, 2, 3].map(i => num($('hT' + i).value));
+  if ([c, f, ...tl].some(Number.isNaN)) { $('hOut').textContent = '数値で入力してください'; return; }
+  h.costLimit = c; h.facilityLevel = f; ['足軽', '騎兵', '弓兵', '鉄砲'].forEach((n, i) => { h.troopLevels[n] = tl[i]; });
+  const v = H.validate(h); if (!v.ok) { $('hOut').textContent = v.errors[0]; return; } saveH(); showH();
+};
+function readGeneral() {
+  const st = [0, 1, 2, 3].map(i => num($('gS' + i).value)), al = [0, 1, 2, 3].map(i => num($('gA' + i).value));
+  const allNull = (a) => a.every(x => x === null);
+  const tac = {}; const tt = list($('gTac').value); if (tt) for (const x of tt) { const [n, l] = x.split(/[:：]/); tac[n.trim()] = { owned: true, level: l == null || l.trim() === '' ? null : +l }; }
+  return { owned: tri($('gOwned').value), level: num($('gLv').value), rankUp: num($('gRank').value), awakened: tri($('gAwk').value), tacticSlots: num($('gSlots').value),
+    stats: allNull(st) ? null : { atk: st[0], def: st[1], int: st[2], spd: st[3] }, allocation: allNull(al) ? null : { atk: al[0], def: al[1], int: al[2], spd: al[3] },
+    equipment: list($('gEq').value), skills: list($('gSk').value), tactics: tac };
+}
+$('gSave').onclick = () => {
+  const n = $('gName').value.trim(); if (!n) { $('hOut').textContent = '武将名を入力してください'; return; }
+  const g = readGeneral(), flat = [g.level, g.rankUp, g.tacticSlots, ...(g.stats ? Object.values(g.stats) : []), ...(g.allocation ? Object.values(g.allocation) : [])]; if (flat.some(Number.isNaN)) { $('hOut').textContent = '数値で入力してください'; return; }
+  const trial = JSON.parse(JSON.stringify(h)); trial.generals[n] = Object.assign(H.generalEntry(), g); const v = H.validate(trial); if (!v.ok) { $('hOut').textContent = v.errors[0]; return; }
+  H.setGeneral(h, n, Object.assign(H.generalEntry(), g)); saveH(); showH();
+};
+$('gLoad').onclick = () => {
+  const n = $('gName').value.trim(), g = h.generals[n]; if (!g) { $('hOut').textContent = '登録がありません'; return; }
+  const s = (x) => x == null ? '' : x; $('gOwned').value = g.owned == null ? '' : g.owned ? '1' : '0'; $('gLv').value = s(g.level); $('gRank').value = s(g.rankUp); $('gAwk').value = g.awakened == null ? '' : g.awakened ? '1' : '0'; $('gSlots').value = s(g.tacticSlots);
+  H.STATS.forEach((k, i) => { $('gS' + i).value = g.stats ? s(g.stats[k]) : ''; $('gA' + i).value = g.allocation ? s(g.allocation[k]) : ''; });
+  $('gEq').value = g.equipment ? g.equipment.join(',') : ''; $('gSk').value = g.skills ? g.skills.join(',') : ''; $('gTac').value = Object.entries(g.tactics || {}).map(([t, x]) => t + (x.level != null ? ':' + x.level : '')).join(',');
+};
+$('gDel').onclick = () => { const n = $('gName').value.trim(); if (h.generals[n]) { delete h.generals[n]; saveH(); showH(); } };
+$('hDl').onclick = () => { try { download('holdings.json', H.serialize(h)); } catch (e) { $('hOut').textContent = e.message; } };
+$('hFile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const r = H.restore(await readText(f)); if (!r.ok) { $('hOut').textContent = '読み込めません: ' + r.errors[0]; return; } h = r.holdings; saveH(); showH(); };
+
+/* ---- 2. 戦法データ ---- */
+$('tParam').innerHTML = Object.entries(TD.PARAMS).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+$('tLv').innerHTML = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(l => `<div><label>Lv${l}</label><input id="tL${l}" inputmode="decimal"></div>`).join('');
+let pendingImage = null;
+const refreshSrc = () => { $('tSrc').innerHTML = '<option value="">(選択)</option>' + Object.values(td.sources).map(s => `<option value="${esc(s.id)}">${esc(s.id)} ${esc(s.label)}${s.image ? ' [画像]' : ''}</option>`).join(''); };
+function showT() {
+  refreshSrc(); const cf = TD.conflicts(td), rw = TD.rateWarnings(td), di = TD.duplicateImages(td);
+  $('tOut').innerHTML = `戦法 ${Object.keys(td.tactics).length}件 / 出典 ${Object.keys(td.sources).length}件 / 矛盾 ${cf.filter(c => c.open).length}件(未解決)` + (rw.length ? '<br>' + esc(rw.join(' / ')) : '') + (di.length ? '<br>同じ画像が複数の出典に登録されています' : '');
+  $('tTable').innerHTML = '<tr><th>戦法</th><th>項目@地域|シーズン|版</th><th>Lv1〜10</th><th>状態</th></tr>' + Object.values(td.tactics).flatMap(t => Object.entries(t.params).map(([k, s]) => `<tr><td>${esc(t.name)}</td><td>${esc(k)}</td><td>${[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(l => { const r = TD.get(td, t.name, s.param, s.context, l); return r.status === 'known' ? r.value : r.status === 'conflict' ? '<b class="ng">矛盾</b>' : '·'; }).join(' ')}</td><td>${s.cell.conflict && s.cell.conflict.unresolved !== false ? '<span class="ng">矛盾(未解決): ' + s.cell.conflict.candidates.map(c => esc(c.value + '(' + c.source + ')')).join(' / ') + '</span>' : '<span class="small">未検証</span>'}</td></tr>`)).join('');
+}
+$('sAdd').onclick = () => { try { const id = $('sId').value.trim(); const src = pendingImage ? TD.imageSource(id, pendingImage.name, pendingImage.bytes, $('sLabel').value) : { id, label: $('sLabel').value, kind: 'text' }; TD.addSource(td, src); pendingImage = null; $('sImg').value = ''; saveT(); showT(); } catch (e) { $('tOut').textContent = e.message; } };
+$('sImg').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; pendingImage = { name: f.name, bytes: await readBytes(f) }; $('tOut').textContent = `画像「${f.name}」を端末内で読みました(ハッシュ ${TD.hashBytes(pendingImage.bytes)})。出典IDを入れて「出典を追加」で登録。画像は保存・送信されません。`; };
+$('tPut').onclick = () => {
+  const name = $('tName').value.trim(), param = $('tParam').value, src = $('tSrc').value, meta = { source: src, region: $('tReg').value.trim(), season: $('tSea').value.trim(), version: $('tVer').value.trim() }; let n = 0;
+  try { if (!name) throw new Error('戦法名を入力してください'); for (let l = 1; l <= 10; l++) { const v = num($('tL' + l).value); if (v === null) continue; if (Number.isNaN(v)) throw new Error(`Lv${l}: 数値で入力してください`); TD.put(td, name, param, l, v, meta); n++; } if (!n) throw new Error('値が1つも入力されていません'); saveT(); showT(); $('tOut').innerHTML += `<br>${n}件登録しました`; } catch (e) { $('tOut').textContent = e.message; }
+};
+$('tDl').onclick = () => { try { download('tacticdata.json', TD.serialize(td)); } catch (e) { $('tOut').textContent = e.message; } };
+$('tFile').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const r = TD.restore(await readText(f)); if (!r.ok) { $('tOut').textContent = '読み込めません: ' + r.errors[0]; return; } td = r.db; saveT(); showT(); };
+
+/* ---- 3. 戦報 ---- */
+function showR() {
+  const rows = reports.map(r => ({ id: r.id, st: RIO.status(r), ev: (r.events || []).length })).concat(drafts.map(d => ({ id: d.id, st: { status: 'draft', level: null, missing: d.missing }, ev: 0 })));
+  $('rTable').innerHTML = '<tr><th>ID</th><th>状態</th><th>用途</th><th>不足</th></tr>' + rows.map(x => `<tr><td>${esc(x.id)}</td><td class="${x.st.status === 'ready' ? 'ok' : 'ng'}">${x.st.status === 'ready' ? '検証可能(ready)' : '入力途中(draft)'}</td><td>${x.st.level === 'battle' ? 'イベント+戦闘比較' : x.st.level === 'events' ? 'イベント比較' : '-'}</td><td class="small">${esc((x.st.missing || []).slice(0, 2).join(' / '))}</td></tr>`).join('');
+}
+async function doImport(texts) {
+  const out = RIO.importTexts(texts, reports); reports = reports.concat(out.ready); drafts = drafts.concat(out.drafts); saveR(); showR();
+  $('rOut').textContent = `取り込み ${out.ready.length}件 / 入力途中 ${out.drafts.length}件 / 重複 ${out.duplicates.length}件 / 取り込めない ${out.rejected.length}件` + out.rejected.slice(0, 3).map(x => '\n  ・' + x.error).join('') + out.duplicates.slice(0, 3).map(x => '\n  ・重複: ' + x.reason).join('');
+}
+$('rImport').onclick = () => { const t = $('rText').value.trim(); if (t) doImport([t]); else $('rOut').textContent = '戦報JSONを貼り付けるか、ファイルを選んでください'; };
+$('rFiles').onchange = async (e) => { const fs = [...e.target.files]; if (!fs.length) return; const ts = []; for (const f of fs) { try { ts.push(await readText(f)); } catch (er) { ts.push(''); } } doImport(ts); };
+$('rTpl').onclick = () => { const r = RIO.fromForm({ region: $('rReg').value, season: $('rSea').value, gameVersion: $('rVer').value, collectedAt: $('rDate').value, consent: $('rCons').value === '1', battleId: $('rBid').value, events: [], sides: [{ units: [{ name: '', type: '', troops0: '', tactics: [''] }] }, { units: [] }] }); $('rText').value = JSON.stringify(r, null, 1); $('rOut').textContent = 'ひな形を出しました。内容を埋めてから「読み込む」。足りない項目は入力途中(draft)として残ります。'; };
+const bundle = () => RIO.exportBundle(reports);
+$('rBundle').onclick = () => { const b = JSON.parse(bundle()); if (!b.count) { $('rOut').textContent = '書き出せる戦報(ready)がありません'; return; } download('reports-bundle.json', JSON.stringify(b, null, 1)); $('rOut').textContent = `${b.count}件を匿名化して書き出しました(入力途中・所持データは含みません)`; };
+$('rShare').onclick = async () => { const b = JSON.parse(bundle()); if (!b.count) { $('rOut').textContent = '共有できる戦報(ready)がありません'; return; } const txt = JSON.stringify(b, null, 1); try { if (navigator.share) { await navigator.share({ title: '戦報(匿名化済み)', text: txt }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } try { await navigator.clipboard.writeText(txt); $('rOut').textContent = '共有シートが使えないため、クリップボードにコピーしました'; } catch (e) { $('rText').value = txt; $('rOut').textContent = '入力欄に出しました。コピーしてください'; } };
+
+/* ---- 4. 編成条件 ---- */
+const fx = E.makeFixture('medium'); fx.tactics.forEach(t => { t.name = 'T' + t.id; });
+$('cObj').innerHTML = Object.entries(K.OBJECTIVES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('');
+$('cRun').onclick = async () => {
+  const useH = $('cUse').value === '1', spec = { requiredGenerals: names($('cReqG').value), bannedGenerals: names($('cBanG').value), commander: $('cCmd').value.trim() || null, requiredTactics: names($('cReqT').value), bannedTactics: names($('cBanT').value), troopTypes: names($('cTy').value), costLimit: num($('cCost').value), objective: $('cObj').value };
+  const nT = Math.max(1, Math.min(4, +$('cN').value || 1)); if (Number.isNaN(spec.costLimit)) { $('cOut').textContent = 'コスト上限は数値で'; return; }
+  const c = K.compile(spec, fx, useH ? h : null); if (!c.ok) { $('cOut').innerHTML = '<span class="ng">' + esc(c.errors.join('\n')) + '</span>' + (c.unusable.length ? '\n使えない武将(例): ' + esc(c.unusable.slice(0, 5).map(u => u.name + '(' + u.reasons.join('、') + ')').join(' / ')) : ''); return; }
+  const search = async (cons, pools) => { const cd = E.genCandidates(fx, 60, 11, cons, pools); return cd.length ? { team: cd[0] } : null; };
+  const pl = await K.planTeams(fx, nT, spec, useH ? h : null, search, {});
+  $('cOut').innerHTML = (pl.ok ? `条件を満たす編成を${pl.teams.length}部隊分作れました(貪欲法・全体最適ではありません)。評価目的: ${esc(K.OBJECTIVES[spec.objective])}\n` + pl.teams.map((t, i) => `部隊${i + 1}: ` + t.u.map(s => fx.generals[s.g].name + '[' + [fx.tactics[fx.generals[s.g].innate].name, fx.tactics[s.t[0]].name, fx.tactics[s.t[1]].name].join('/') + ']').join(' ')).join('\n') + (pl.violations.length ? '\n重複: ' + pl.violations.join(' / ') : '\n部隊間の武将・戦法の重複なし') : '<span class="ng">' + esc(pl.error) + '</span>') + (c.warnings.length ? '\n注意: ' + esc(c.warnings.join(' / ')) : '');
+};
+
+/* ---- 5. 性能測定 ---- */
+const sleep = () => new Promise(r => setTimeout(r, 0));
+let perfJson = '';
+$('pRun').onclick = async () => {
+  $('pRun').disabled = true; $('pOut').textContent = '測定中…'; await sleep();
+  const res = { tool: 'input-perf-0.1', ua: navigator.userAgent, cores: navigator.hardwareConcurrency || null, at: new Date().toISOString(), runs: [] };
+  try {
+    const f = E.makeFixture('medium'), ctx = E.prepare(f, f.enemies[0], f.enemies[1], E.makeRules());
+    for (let k = 0; k < 3; k++) { const t0 = performance.now(); const acc = E.runTrials(ctx, 42, 0, 3000, E.newAcc()); const ms = performance.now() - t0; res.runs.push({ trials: 3000, ms: +ms.toFixed(1), battlesPerSec: Math.round(3000 / (ms / 1000)), checksum: acc.cs }); await sleep(); }
+    const t1 = performance.now(), cd = E.genCandidates(f, 1500, 7, { costLimit: 9 }); res.candidates = { n: cd.length, ms: +(performance.now() - t1).toFixed(1) };
+    const hh = H.create(); H.setGeneral(hh, f.generals[0].name, { owned: true, stats: { atk: 1, def: 1, int: 1, spd: 1 } }); const t2 = performance.now(); for (let i = 0; i < 200; i++) H.restore(H.serialize(hh)); res.holdingsRoundtrip200ms = +(performance.now() - t2).toFixed(1);
+    const sorted = res.runs.map(r => r.ms).sort((a, b) => a - b); res.medianMsPer3000 = sorted[1]; res.checksumStable = res.runs.every(r => r.checksum === res.runs[0].checksum); res.ok = true;
+  } catch (e) { res.ok = false; res.error = String(e && e.message || e); }
+  perfJson = JSON.stringify(res, null, 1); $('pText').value = perfJson; $('pOut').textContent = res.ok ? `完了: 中央値 ${res.medianMsPer3000}ms/3000戦(約${Math.round(3000 / (res.medianMsPer3000 / 1000))}戦/秒)、候補生成 ${res.candidates.ms}ms` : '失敗: ' + res.error; $('pRun').disabled = false;
+};
+$('pCopy').onclick = async () => { if (!perfJson) { $('pOut').textContent = '先に測定してください'; return; } try { await navigator.clipboard.writeText(perfJson); $('pOut').textContent = 'コピーしました'; } catch (e) { $('pText').focus(); $('pText').select(); $('pOut').textContent = '自動コピーできないため、選択状態にしました。コピーしてください'; } };
+
+$('info').textContent = '外部通信なし / 未検証データ専用 / 検証済みの式: ' + E.formulaStatus().counts.verified + '件';
+showH(); showT(); showR();
+})();
+</script>
+</body></html>

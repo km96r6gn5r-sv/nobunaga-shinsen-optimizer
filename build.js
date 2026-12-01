@@ -16,3 +16,10 @@ putL('ENGINE', r('engine.js')); putL('SEARCH2', r('search2.js')); putL('REGISTRY
 putL('EVIDENCE_DATA', fs.readFileSync(path.join(__dirname, 'data', 'public-evidence-1.json'), 'utf8').replace(/<\//g, '<\\/'));
 fs.writeFileSync(path.join(__dirname, 'dist', 'shinsen-lab.html'), lab); fs.writeFileSync(path.join(__dirname, 'docs', 'lab.html'), lab);
 console.log('lab built', (lab.length / 1024).toFixed(1) + 'KB');
+
+// 第5工程: 入力基盤(所持・戦法データ・戦報・編成条件・性能測定)。外部通信なし
+let inp = r('input-template.html');
+const putI = (k, v) => { if (/<\/script/i.test(v)) throw new Error(k + ' contains </script'); inp = inp.replace('{{' + k + '}}', () => v); };
+putI('ENGINE', r('engine.js')); putI('LEVELS', r('levels.js')); putI('REPORT', r('report.js')); putI('HOLDINGS', r('holdings.js')); putI('TACTICDATA', r('tacticdata.js')); putI('REPORTIO', r('reportio.js')); putI('CONSTRAINTS', r('constraints.js')); putI('INPUT', r('input.js'));
+fs.writeFileSync(path.join(__dirname, 'dist', 'shinsen-input.html'), inp); fs.writeFileSync(path.join(__dirname, 'docs', 'input.html'), inp);
+console.log('input built', (inp.length / 1024).toFixed(1) + 'KB');

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; img-src data: blob:">
+<title>真戦 入力基盤 第5工程</title>
+<style>
+:root{--bg:#f3f6f8;--card:#fff;--ink:#1f2a33;--mut:#5a6b78;--line:#cfdae1;--acc:#176587;--ok:#1b7a3a;--ng:#a02b2b}
+@media(prefers-color-scheme:dark){:root{--bg:#12191f;--card:#1b252d;--ink:#e4ecf1;--mut:#9bb0be;--line:#33444f;--acc:#6bb8d6;--ok:#6fd08c;--ng:#ff8c8c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 system-ui,-apple-system,"Hiragino Sans",sans-serif}
+header{padding:1rem 16px;background:#172c3a;color:#fff}header h1{font-size:1.2rem;margin:.2rem 0}header p{margin:.2rem 0;font-size:.85rem;color:#cfe0e8}
+main{max-width:980px;margin:auto;padding:12px 16px 40px}section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0;overflow-x:auto}
+h2{font-size:1.05rem;margin:0 0 .5rem;color:var(--acc)}h3{font-size:.95rem;margin:.8rem 0 .3rem}.warn{border-left:4px solid var(--ng);padding:.5rem .8rem;background:rgba(160,43,43,.08);font-size:.9rem}
+textarea,select,input{width:100%;font:13px/1.5 ui-monospace,monospace;padding:6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+select,input{font:inherit}input[type=checkbox]{width:auto}label{display:block;font-size:.8rem;color:var(--mut)}
+.row{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px;margin:.4rem 0}.lv{grid-template-columns:repeat(5,1fr)}
+button{font:inherit;padding:8px 12px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:#fff;margin:3px 3px 3px 0}button.sub{background:transparent;color:var(--acc)}button:disabled{opacity:.5}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:.82rem}td,th{border:1px solid var(--line);padding:4px 6px;text-align:left;vertical-align:top;word-break:break-word}
+.ok{color:var(--ok)}.ng{color:var(--ng)}.small{font-size:.8rem;color:var(--mut)}.out{margin-top:.5rem;font-size:.9rem;white-space:pre-wrap}
+</style></head><body>
+<header><p>第5工程｜入力基盤</p><h1>所持・戦法データ・戦報・編成条件（端末内で完結）</h1><p id="info"></p></header>
+<main>
+<section><div class="warn"><b>プライバシー：</b>このページは外部通信をしません(CSPで通信を禁止)。所持データ・戦法データはこの端末のブラウザ内(localStorage)とダウンロードしたファイルにだけ保存されます。共有できるのは「戦報の書き出し(匿名化済み)」だけで、所持データは共有機能がありません。入力した値はすべて<b>未検証</b>で、計算式の昇格には使いません。空欄=<b>不明</b>(0とは別。不明な項目で計算しません)。</div></section>
+
+<section><h2>1. 所持管理</h2>
+<div class="row"><div><label>部隊コスト上限(不明は空欄)</label><input id="hCost" inputmode="numeric"></div><div><label>施設レベル</label><input id="hFac" inputmode="numeric"></div>
+<div><label>兵種Lv 足軽</label><input id="hT0" inputmode="numeric"></div><div><label>騎兵</label><input id="hT1" inputmode="numeric"></div><div><label>弓兵</label><input id="hT2" inputmode="numeric"></div><div><label>鉄砲</label><input id="hT3" inputmode="numeric"></div></div>
+<button id="hApplyG" class="sub">上の設定を反映</button>
+<h3>武将(1人ずつ個別設定)</h3>
+<div class="row"><div><label>武将名</label><input id="gName"></div><div><label>所持</label><select id="gOwned"><option value="">不明</option><option value="1">所持</option><option value="0">未所持</option></select></div>
+<div><label>武将Lv</label><input id="gLv" inputmode="numeric"></div><div><label>凸数</label><input id="gRank" inputmode="numeric"></div>
+<div><label>覚醒</label><select id="gAwk"><option value="">不明</option><option value="1">済</option><option value="0">未</option></select></div><div><label>解放済み戦法枠</label><input id="gSlots" inputmode="numeric"></div></div>
+<div class="row"><div><label>基礎 武力</label><input id="gS0" inputmode="decimal"></div><div><label>防御</label><input id="gS1" inputmode="decimal"></div><div><label>知略</label><input id="gS2" inputmode="decimal"></div><div><label>速度</label><input id="gS3" inputmode="decimal"></div>
+<div><label>振り分け 武力</label><input id="gA0" inputmode="decimal"></div><div><label>防御</label><input id="gA1" inputmode="decimal"></div><div><label>知略</label><input id="gA2" inputmode="decimal"></div><div><label>速度</label><input id="gA3" inputmode="decimal"></div></div>
+<div class="row"><div><label>装備(カンマ区切り。空=不明)</label><input id="gEq"></div><div><label>特技(カンマ区切り。空=不明)</label><input id="gSk"></div><div><label>所持戦法 名前:Lv(カンマ区切り 例 〇〇:5)</label><input id="gTac"></div></div>
+<button id="gSave">この武将を保存</button><button id="gLoad" class="sub">名前から読み込み</button><button id="gDel" class="sub">この武将を削除</button>
+<div id="hOut" class="out"></div><table id="hTable"></table>
+<button id="hDl" class="sub">所持データをダウンロード</button><label class="small">読み込み(JSON): <input type="file" id="hFile" accept=".json,application/json"></label></section>
+
+<section><h2>2. 戦法データ管理</h2>
+<div class="row"><div><label>戦法名</label><input id="tName"></div><div><label>パラメータ</label><select id="tParam"></select></div><div><label>地域</label><input id="tReg"></div><div><label>シーズン</label><input id="tSea"></div><div><label>調整版</label><input id="tVer" placeholder="例 current / earlier"></div><div><label>出典</label><select id="tSrc"></select></div></div>
+<div class="row"><div><label>新しい出典ID</label><input id="sId"></div><div><label>出典の説明</label><input id="sLabel"></div></div><button id="sAdd" class="sub">出典を追加</button>
+<label class="small">確認画像(この端末内で読み込み、名前とハッシュだけ保存。画像は送信されません): <input type="file" id="sImg" accept="image/*"></label>
+<h3>Lv1〜10(掲載のあるレベルだけ入力。空欄は未掲載で、補間しません)</h3><div class="row lv" id="tLv"></div>
+<button id="tPut">値を登録</button><div id="tOut" class="out"></div><table id="tTable"></table>
+<button id="tDl" class="sub">戦法データをダウンロード</button><label class="small">読み込み(JSON): <input type="file" id="tFile" accept=".json,application/json"></label></section>
+
+<section><h2>3. 戦報登録</h2>
+<div class="row"><div><label>地域</label><input id="rReg"></div><div><label>シーズン</label><input id="rSea"></div><div><label>ゲーム版</label><input id="rVer"></div><div><label>収集日</label><input id="rDate" placeholder="2026-12-01"></div><div><label>戦闘ID(任意)</label><input id="rBid"></div><div><label>共有への同意</label><select id="rCons"><option value="0">いいえ</option><option value="1">はい</option></select></div></div>
+<label>戦報JSON(report-0.1。1件・配列・書き出しファイル)を貼り付け、または下のファイルを複数選択</label><textarea id="rText" rows="5"></textarea>
+<input type="file" id="rFiles" accept=".json,application/json" multiple>
+<button id="rImport">読み込む</button><button id="rBundle" class="sub">匿名化して書き出し(ready のみ)</button><button id="rShare" class="sub">共有シートで送る</button><button id="rTpl" class="sub">ひな形を入力欄に出す</button>
+<div id="rOut" class="out"></div><table id="rTable"></table></section>
+
+<section><h2>4. 編成条件</h2>
+<p class="small">条件は武将名・戦法名をカンマ区切りで指定。所持データがあれば、所持が確認できたものだけを使います。ここでは合成の世界(架空)で条件を満たす候補を確認します。実データでの探索は検証ラボ側で行います(未接続)。</p>
+<div class="row"><div><label>必須の武将</label><input id="cReqG"></div><div><label>使用禁止の武将</label><input id="cBanG"></div><div><label>大将固定</label><input id="cCmd"></div><div><label>必須の戦法</label><input id="cReqT"></div><div><label>使用禁止の戦法</label><input id="cBanT"></div><div><label>兵種(足軽,騎兵…)</label><input id="cTy"></div><div><label>コスト上限</label><input id="cCost"></div><div><label>評価目的</label><select id="cObj"></select></div><div><label>使う所持データ</label><select id="cUse"><option value="0">使わない(合成の世界全体)</option><option value="1">所持データで絞る</option></select></div><div><label>部隊数(重複なし)</label><input id="cN" value="1"></div></div>
+<button id="cRun">条件を確認して候補を作る</button><div id="cOut" class="out"></div></section>
+
+<section><h2>5. 性能測定(iPhone Safari 向け)</h2>
+<p class="small">合成の世界で戦闘計算・候補生成を測ります(端末の速度の確認用)。結果はJSONでコピーできます。</p>
+<button id="pRun">測定する</button><button id="pCopy" class="sub">結果をコピー</button><div id="pOut" class="out"></div><textarea id="pText" rows="6" readonly></textarea></section>
+</main>
+<script>{{ENGINE}}</script><script>{{LEVELS}}</script><script>{{REPORT}}</script><script>{{HOLDINGS}}</script><script>{{TACTICDATA}}</script><script>{{REPORTIO}}</script><script>{{CONSTRAINTS}}</script><script>{{INPUT}}</script>
+</body></html>
